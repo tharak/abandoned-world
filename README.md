@@ -6,11 +6,15 @@ A top-down squad shooter for the browser. Fallow, a farm world of eleven thousan
 
 ## Play
 
+**[Play it in your browser](https://tharak.github.io/abandoned-world/)**
+
+To run it on your own machine:
+
 ```
 npm start
 ```
 
-Then open http://localhost:8080. You need Node 20 or newer and nothing else: there is no build step and nothing to install. Any static host works too, GitHub Pages included. Opening `index.html` straight from disk does not work, because browsers block ES modules there.
+Then open http://localhost:8080. You need Node 20 or newer and nothing else: there is no build step and nothing to install. Any static host works too. Opening `index.html` straight from disk does not work, because browsers block ES modules there.
 
 | | Keyboard and mouse | Gamepad | Touch |
 |---|---|---|---|
@@ -55,3 +59,5 @@ npm run balance -- 5 veteran     # win rates over 5 seeds on one difficulty
 ```
 
 `vendor/` holds [Three.js](https://threejs.org) (MIT) and the Barlow and Big Shoulders fonts (OFL), with their licences.
+
+Every push to `main` runs the tests and, if they pass, updates the live site (`.github/workflows/pages.yml`).
