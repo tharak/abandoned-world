@@ -1,0 +1,13 @@
+{
+  "name": "abandoned-world",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A top-down squad shooter about a farm world that stopped answering.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test test/missions.test.js test/rules.test.js",
+    "balance": "node tools/balance.mjs"
+  }
+}

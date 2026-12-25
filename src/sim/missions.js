@@ -1,0 +1,526 @@
+// Six missions. A mission is a map plus a list of stages; each stage is also a
+// checkpoint. `pass` applies what a finished stage leaves behind, so restarting
+// from a later stage rebuilds the world correctly.
+const allDead = (s) => {
+  if (s.stageTime > 6) for (const h of s.harrows) if (!h.flee) h.aware = true; // nobody hunts for the last sleeper
+  return s.harrowsLeft() === 0;
+};
+const hunt = (s) => s.harrows.slice(0, 6).map((h) => [h.x, h.y]);
+const open = (list) => (s) => s.vars[list].filter((u) => u.on).map((u) => [u.x, u.y]);
+
+// ------------------------------------------------------------------ 1
+const deadAir = {
+  id: 'dead-air', name: 'Dead Air', place: 'Landing field, Fallow', size: [98, 56], seed: 3, start: [15.5, 28],
+  brief: [
+    ['wren', 'Fallow is a farm world. Eleven thousand people, four harvests a year, never late with a shipment. Nineteen days ago it stopped answering.'],
+    ['wren', 'No distress call. No wreckage in orbit. The night side should be covered in town lights, and it is black from pole to pole.'],
+    ['okafor', 'Weather? Reactor fault?'],
+    ['wren', 'That is what I want you to tell me. There is a relay station at the end of the landing road. Get its generator running and find out who spoke last.'],
+  ],
+  build(m) {
+    m.rim();
+    m.slab(6, 21, 13, 14);
+    m.prop('lander', 6, 25, 5, 6);
+    m.road(19, 26, 55, 4);
+    m.field(20, 5, 24, 19, { crops: 0.55 }).field(20, 33, 26, 18, { crops: 0.6 }).field(52, 5, 18, 16, { crops: 0.5 }).field(50, 36, 22, 15, { crops: 0.5 });
+    m.pole(18, 22, { on: true, flicker: true }).pole(18, 33, { on: false });
+    m.crate(16, 22, 2).crate(17, 23).box(8, 18, 6, 2, { tint: 1 });
+    m.fence(22, 24, 8).fence(33, 24, 9).fence(22, 31, 12).fence(38, 31, 6);
+    // The farm yard: the road is blocked, so you go round.
+    m.truck(45, 26, 'v').truck(46, 21, 'h').house(47, 9, 9, 7, { tint: 1 }).house(58, 34, 8, 6, { tint: 2 }).silo(60, 12, 2.6).silo(65, 14, 2.2);
+    m.box(47, 30, 2, 3).crate(50, 32, 2).crate(51, 32).churn(49, 34, 4).churn(35, 28, 3).churn(62, 28, 4);
+    m.tree(40, 19).tree(31, 40).tree(55, 22).tree(68, 40);
+    // Relay compound.
+    m.slab(74, 14, 21, 28);
+    m.wall(73, 13, 22, 1, { tall: 2 }).wall(73, 42, 22, 1, { tall: 2 }).wall(73, 14, 1, 11, { tall: 2 }).wall(73, 31, 1, 11, { tall: 2 });
+    m.prop('generator', 81, 16, 5, 3);
+    m.room(81, 32, 11, 9, [['n', 4, 3], ['w', 3, 2]], { tint: 2 });
+    m.prop('console', 88, 38, 2, 1, { kind: 1 });
+    m.prop('mast', 89, 19, 3, 3);
+    m.bags(77, 24, 1, 2).bags(77, 30, 1, 2).crate(83, 27, 2).crate(84, 27).crate(87, 24);
+    m.pole(76, 16, { on: false, group: 'relay' }).pole(92, 16, { on: false, group: 'relay' }).pole(76, 39, { on: false, group: 'relay' }).pole(87, 29, { on: false, group: 'relay' });
+    m.scatter('rock', 8, [[13, 28], [49, 32]]);
+  },
+  stages: [
+    {
+      goal: 'Follow the road to the relay station', mark: [76, 28],
+      enter(s) {
+        s.addPickup(24, 21.5, 'parts'); s.addPickup(52, 19, 'nades'); s.addPickup(63, 32, 'med'); s.addPickup(56, 30, 'flares');
+        s.after(1.5, () => s.say('okafor', 'Lantern Squad is down. Lamps on, spread out, stay on the road.'));
+        s.after(8, () => s.say('vale', 'Nobody on the pad. Kettle in the hut is still full.'));
+      },
+      tick(s) {
+        if (s.near(27, 28, 5) && s.once('look')) { s.addHarrow(41, 36, { exact: true, flee: [48, 45] }); s.say('yun', 'Movement in the south field. Low to the ground. Fast.'); }
+        if (s.near(35, 28, 6) && s.once('first')) {
+          s.wave([[40, 35], [42, 21]], 5, 1.4);
+          s.after(1.6, () => s.say('brandt', 'Contact! It came up out of the ground!'));
+          s.after(6, () => s.say('okafor', 'They break up under rifle fire. Keep the lamps on them.'));
+        }
+        if (s.near(50, 34, 6) && s.once('yard')) { s.pack(58, 26, 5, { aware: true, erupt: true }); s.wave([[52, 42], [60, 44]], 4, 2); }
+        if (s.near(64, 28, 6) && s.once('gate')) s.wave([[70, 20], [70, 36]], 7, 2);
+        return s.near(79, 28, 5);
+      },
+    },
+    {
+      goal: 'Restart the generator', at: [78, 28], mark: [83.5, 19.5],
+      enter(s) {
+        s.vars.gen = s.addUse(83.5, 20, { label: 'Restart the generator', time: 2.5, r: 2.6, done: () => { s.vars.on = true; } });
+        s.addPickup(91, 26, 'nades'); s.addPickup(78, 36, 'med');
+        s.say('okafor', 'That is the relay. Get power to it.');
+      },
+      tick: (s) => s.vars.on,
+      pass: (s) => s.setLamps('relay', true),
+    },
+    {
+      goal: 'Hold the relay', at: [83, 25],
+      enter(s) {
+        s.addPickup(79, 26, 'flares');
+        s.after(1, () => s.say('yun', 'Floodlights are up. Sergeant, the fields. The whole field is moving.'));
+        const gates = [[70, 28], [67, 24], [67, 32]];
+        s.wave(gates, 8, 4);
+        s.after(15, () => s.wave([[78, 36], [79, 21]], 7, 3));
+        s.after(17, () => s.say('brandt', 'They dig! Walls mean nothing to them!'));
+        s.after(29, () => s.wave([...gates, [86, 29], [79, 38]], 13, 5));
+      },
+      tick(s) { s.meter = { label: 'Relay warming up', value: s.stageTime / 42 }; return s.stageTime > 42; },
+    },
+    {
+      goal: 'Kill every harrow at the relay', at: [83, 25], mark: hunt,
+      enter(s) { if (!s.harrowsLeft()) s.wave([[70, 28], [79, 36]], 9, 2); },
+      tick: allDead,
+    },
+    {
+      goal: 'Play the last message', at: [83, 28], mark: [89, 37],
+      enter(s) { s.addUse(89, 37.2, { label: 'Play the last message', time: 1.2, r: 2.4, done: () => { s.vars.heard = true; } }); s.say('okafor', 'Quiet. Somebody get to that console.'); },
+      tick: (s) => s.vars.heard,
+    },
+  ],
+  after: [
+    ['sorley', 'This is Maren Sorley at Eastfield. If anyone is coming, land in the dark. Keep your lamps off.'],
+    ['sorley', 'We bred the harrows to follow the work lights. That is how you steer them. We never asked what they would do when there were more of them than lights.'],
+    ['vale', 'Bred them. Those things are farm equipment?'],
+  ],
+};
+
+// ------------------------------------------------------------------ 2
+const elevenThousand = {
+  id: 'eleven-thousand', swarm: 1.05, name: 'Eleven Thousand', place: 'Eastfield township', size: [92, 74], seed: 12, start: [9, 62],
+  brief: [
+    ['wren', 'Halden Agronomics owns Fallow. Their filing says "harrow" is a tiller: a grown machine that chews rock into soil. One per farm, sterile, slow.'],
+    ['brandt', 'Then the filing is wrong three times.'],
+    ['wren', 'Eastfield is the nearest town. The houses keep voice recorders for the harvest logs. Bring me three. And Sergeant: Sorley said they follow light.'],
+    ['okafor', 'So we can go dark and walk past them, or throw a flare and choose where they look. Understood.'],
+  ],
+  build(m) {
+    m.rim();
+    m.road(3, 58, 86, 5).road(26, 4, 5, 56).road(60, 4, 5, 56).road(26, 28, 39, 5);
+    m.slab(35, 34, 21, 21).churn(45, 44, 7);
+    m.prop('tram', 77, 65, 10, 3).slab(72, 60, 17, 9);
+    // Rows of houses.
+    const homes = [[8, 47, 8, 6], [8, 36, 7, 7], [17, 44, 7, 7], [9, 16, 7, 6], [17, 26, 7, 7], [34, 17, 7, 6], [51, 18, 7, 6], [68, 40, 7, 6], [78, 44, 8, 6], [69, 14, 6, 7], [80, 30, 7, 6], [79, 13, 7, 6]];
+    homes.forEach(([x, y, w, h], i) => m.house(x, y, w, h, { tint: i % 4, lit: false }));
+    // Three homes you can enter.
+    m.room(9, 24, 7, 8, [['e', 3, 2]], { tint: 1 }).prop('desk', 10, 25, 2, 1, { kind: 1 });
+    m.room(41, 5, 10, 8, [['s', 4, 2]], { tint: 2 }).prop('desk', 48, 6, 2, 1, { kind: 1 });
+    m.room(70, 24, 8, 9, [['w', 4, 2], ['s', 3, 2]], { tint: 3 }).prop('desk', 75, 25, 2, 1, { kind: 1 });
+    m.truck(27, 40, 'v').truck(61, 45, 'v').truck(48, 29, 'h').box(20, 55, 5, 2).box(35, 24, 3, 3).box(54, 25, 2, 3);
+    m.fence(5, 34, 9).fence(18, 36, 6).fence(66, 37, 8).fence(33, 14, 7).fence(52, 14, 7).fence(66, 56, 9);
+    m.bags(36, 38, 1, 4).bags(54, 45, 1, 4).crate(33, 56).crate(57, 56, 2).crate(58, 56).crate(32, 30).crate(67, 35, 2);
+    m.silo(14, 9, 2.5).silo(84, 22, 2.3).silo(38, 66, 2.6).silo(45, 67, 2.2);
+    m.pole(32, 26, { on: true, flicker: true }).pole(58, 34, { on: true }).pole(24, 57, { on: false }).pole(66, 57, { on: true, flicker: true }).pole(75, 59, { on: true });
+    m.scatter('tree', 12, [[9, 62], [45, 44]], 4).scatter('rock', 5, [[9, 62], [45, 44]], 5);
+  },
+  stages: [
+    {
+      goal: 'Recover three voice recorders', mark: open('logs'),
+      enter(s) {
+        s.vars.got = 0;
+        const lines = [
+          ['sorley', 'Log, day four. They have started breeding. Halden says that is impossible and asks if we can still make quota.'],
+          ['sorley', 'Log, day nine. They do not eat us. They till us. We are something in the ground that should be soil.'],
+          ['sorley', 'Log, day thirteen. Something else is out there. We find harrows in pieces. Nobody in this town has a tool that cuts so clean.'],
+        ];
+        s.vars.logs = [[11.5, 27], [48.5, 8], [75.5, 27]].map(([x, y]) => s.addUse(x, y, {
+          label: 'Take the recorder', time: 1.2, r: 2, done: () => {
+            const line = lines[s.vars.got++];
+            s.after(0.6, () => s.say(...line));
+            const door = [[18, 34], [46, 16], [66, 29]][[11.5, 48.5, 75.5].indexOf(x)];
+            s.after(2.5, () => s.wave([door], 3 + s.vars.got * 3, 2));
+          },
+        }));
+        s.pack(29, 50, 5); s.pack(18, 35, 4); s.pack(29, 33, 5); s.pack(45, 16, 5); s.pack(62, 30, 6); s.pack(62, 12, 4); s.pack(45, 60, 4);
+        for (const [x, y, w] of [[22, 61, 'flares'], [38, 31, 'med'], [12, 29.5, 'parts'], [44, 10, 'parts'], [73, 30, 'nades'], [64, 20, 'flares'], [31, 9, 'parts'], [6, 45, 'nades']]) s.addPickup(x, y, w);
+        s.after(1.5, () => s.say('okafor', 'Town ahead, and something in the street. Lamps off if you want to get close. A flare will pull them away.'));
+      },
+      tick(s) {
+        if (s.near(29, 44, 7) && s.once('homes')) s.say('vale', 'Tables are laid. They were sitting down to dinner.');
+        return s.vars.got >= 3;
+      },
+    },
+    {
+      goal: 'Collapse the burrow in the square', at: [31, 31], mark: [45, 44],
+      enter(s) {
+        s.addBurrow(45, 44, { rate: 2.6, cap: 12, wake: 60 });
+        s.pack(45, 42, 6, { aware: false });
+        s.addPickup(34, 32, 'nades'); s.addPickup(52, 36, 'med'); s.addPickup(38, 52, 'flares');
+        s.say('brandt', 'That is where they come up. The square is one big hole. I have charges.');
+      },
+      tick: (s) => s.burrows.length > 0 && s.burrows.every((b) => !b.alive),
+    },
+    { goal: 'Kill every harrow in Eastfield', at: [40, 50], mark: hunt, enter(s) { if (s.harrows.length < 8) s.wave([[29, 40], [62, 40], [45, 57]], 14, 4); s.addPickup(43, 53, 'med'); }, tick: allDead },
+    { goal: 'Get to the tram', at: [58, 60], mark: [80, 63], enter(s) { s.say('okafor', 'Town is clear. There is a tram line to the seed vault. Move.'); s.pack(74, 61, 7, { aware: false }); }, tick: (s) => s.near(80, 63, 4) && allDead(s) },
+  ],
+  after: [
+    ['yun', 'Eleven thousand people, and we have not found one. Where did they go?'],
+    ['wren', 'The last tram out of Eastfield went to the seed vault, thirteen days ago. It is the only door on Fallow built to stay shut.'],
+  ],
+};
+
+// ------------------------------------------------------------------ 3
+const seedVault = {
+  id: 'seed-vault', swarm: 1.15, name: 'The Seed Vault', place: 'Vault yard, Coldridge', size: [74, 66], seed: 21, start: [37, 58],
+  brief: [
+    ['wren', 'The vault is cut into the ridge. The door weighs ninety tonnes, and it takes over two minutes to open.'],
+    ['okafor', 'And while it opens?'],
+    ['wren', 'It is loud, and it is lit. You will have company.'],
+    ['okafor', 'Then we make a yard and we keep it. If there are people behind that door, they have waited long enough.'],
+  ],
+  build(m) {
+    m.rim();
+    m.road(34, 24, 6, 39).slab(20, 11, 34, 26).road(4, 42, 66, 4);
+    // The ridge and the vault behind it.
+    m.fill(2, 2, 70, 9, 2);
+    for (let x = 3; x < 73; x += 3) if (x < 27 || x > 46) m.items.push({ t: 'rock', x, y: 6, r: 4.4, turn: x, squash: 1.1 });
+    m.fill(30, 3, 14, 8, 0);
+    m.room(29, 2, 16, 9, [['s', 5, 6]], { tall: 4, tint: 2 });
+    m.gate('vault', 34, 10, 6, 1);
+    m.prop('desk', 32, 4, 2, 1, { kind: 1 }).crate(41, 4, 2).crate(42, 4, 2);
+    m.prop('console', 41, 13, 2, 1, { kind: 1 });
+    // Barricades with gaps on every side.
+    m.bags(24, 20, 5, 1).bags(45, 20, 5, 1).bags(29, 28, 4, 1).bags(41, 28, 4, 1).bags(22, 14, 1, 4).bags(51, 14, 1, 4);
+    m.box(17, 24, 2, 5).box(55, 23, 2, 5).box(24, 33, 5, 2).box(46, 33, 5, 2).crate(33, 19, 2).crate(40, 20);
+    m.house(6, 32, 8, 7, { tint: 1 }).house(60, 31, 8, 7, { tint: 0 }).silo(10, 50, 3).silo(17, 52, 2.4).truck(50, 48, 'h').truck(24, 49, 'h');
+    m.field(4, 47, 24, 15, { crops: 0.4 }).field(46, 50, 24, 12, { crops: 0.5 });
+    m.pole(29, 13, { on: false, group: 'yard' }).pole(45, 13, { on: false, group: 'yard' }).pole(21, 30, { on: false, group: 'yard' }).pole(53, 30, { on: false, group: 'yard' }).pole(32, 40, { on: true, flicker: true });
+    m.scatter('tree', 8, [[37, 58], [37, 20]], 9).scatter('rock', 6, [[37, 58], [37, 20]], 9);
+  },
+  stages: [
+    {
+      goal: 'Reach the vault door', mark: [37, 15],
+      enter(s) {
+        s.pack(37, 43, 6); s.pack(12, 43, 5); s.pack(60, 43, 5); s.pack(37, 27, 6);
+        s.addPickup(28, 46, 'parts'); s.addPickup(58, 48, 'parts'); s.addPickup(43, 41, 'flares');
+        s.after(1.5, () => s.say('yun', 'That door. There are lamps burning on the inside of the glass.'));
+      },
+      tick: (s) => s.near(37, 17, 6),
+    },
+    {
+      goal: 'Start the door', at: [37, 20], mark: [42, 15],
+      enter(s) {
+        s.addPickup(26, 17, 'nades'); s.addPickup(48, 17, 'nades'); s.addPickup(31, 24, 'med'); s.addPickup(44, 24, 'flares');
+        s.addUse(42, 14.6, { label: 'Start the vault door', time: 1.5, r: 2.4, done: () => { s.vars.go = true; } });
+        s.say('okafor', 'Grab what is in those crates first. Once this door moves, everything on the ridge will hear it.');
+      },
+      tick: (s) => s.vars.go,
+      pass: (s) => s.setLamps('yard', true),
+    },
+    {
+      goal: 'Stay by the door until it opens', at: [37, 17], mark: [37, 16],
+      enter(s) {
+        s.vars.door = 0;
+        const W = [[14, 22], [18, 38]], E = [[60, 22], [56, 38]], S = [[34, 42], [41, 42]];
+        s.wave(S, 8, 3);
+        s.after(16, () => { s.wave(W, 10, 4); s.say('vale', 'Left side! Left side!'); });
+        s.after(34, () => { s.wave(E, 10, 4); s.addPickup(37, 22, 'med'); });
+        s.after(52, () => { s.wave([...W, ...E], 15, 5); s.addPickup(35, 14, 'nades'); s.say('wren', 'Lantern, I see heat coming in from four kilometres out. All of it is heading for you.'); });
+        s.after(74, () => { s.wave([...S, [30, 25], [44, 25]], 14, 4); s.addPickup(33, 16, 'flares'); });
+        s.after(94, () => { s.wave([...W, ...E, ...S], 22, 7); s.addPickup(39, 14, 'med'); s.say('brandt', 'This is the big one!'); });
+      },
+      tick(s, dt) {
+        const near = s.near(37, 17, 11);
+        if (near) s.vars.door += dt;
+        s.meter = { label: near ? 'Vault door opening' : 'Door stalled: get back to it', value: s.vars.door / 112, bad: !near };
+        return s.vars.door >= 112;
+      },
+      pass: (s) => s.openGate('vault'),
+    },
+    { goal: 'Kill every harrow in the yard', at: [37, 17], mark: hunt, enter(s) { s.say('okafor', 'Door is open! Finish them, then we go in.'); if (s.harrowsLeft() < 6) s.wave([[34, 42], [41, 42]], 10, 2); }, tick: allDead },
+    {
+      goal: 'Look inside the vault', at: [37, 14], mark: [35, 6],
+      enter(s) { s.addBodies(36, 6, 9, 4); s.addUse(35.5, 6, { label: 'Look closer', time: 1.6, r: 2.2, done: () => { s.vars.seen = true; } }); },
+      tick(s) {
+        if (s.near(37, 7, 3) && s.once('in')) s.say('vale', 'These are not people. These are harrows. All of them.');
+        return s.vars.seen;
+      },
+    },
+  ],
+  after: [
+    ['brandt', 'Harrows chew. This is one cut, end to end. It went through shell like it was not there.'],
+    ['yun', 'The door was locked from the inside. The people are gone and the harrows are dead. So who locked it?'],
+    ['okafor', 'Everybody check your corners.'],
+  ],
+};
+
+// ------------------------------------------------------------------ 4
+const cleanCuts = {
+  id: 'clean-cuts', swarm: 1.5, name: 'Clean Cuts', place: 'Coldridge processing works', size: [98, 62], seed: 33, start: [9, 31],
+  brief: [
+    ['wren', 'There is a service tunnel out of the vault. It ends at the processing works. We had movement there an hour ago. Now we have nothing at all.'],
+    ['yun', 'Nothing is good, though? Nothing is good.'],
+    ['wren', 'Sixty harrows went into that building, Private. I would like to know what happened to them.'],
+    ['okafor', 'Stay close. If your radio starts to hiss, say so.'],
+  ],
+  build(m) {
+    m.rim();
+    m.slab(4, 12, 90, 40);
+    // Three halls joined by wide doors.
+    m.wall(20, 10, 1, 17, { tint: 2 }).wall(20, 36, 1, 17, { tint: 2 }).wall(20, 10, 74, 1, { tint: 2 }).wall(20, 52, 74, 1, { tint: 2 });
+    m.wall(50, 11, 1, 10, { tint: 2 }).wall(50, 26, 1, 12, { tint: 2 }).wall(50, 43, 1, 9, { tint: 2 });
+    m.wall(76, 11, 1, 14, { tint: 2 }).wall(76, 32, 1, 20, { tint: 2 });
+    // Machinery to lose sight of each other behind.
+    for (const [x, y] of [[26, 16], [26, 24], [26, 37], [26, 45], [38, 16], [38, 24], [38, 37], [38, 45]]) m.prop('press', x, y, 6, 3);
+    m.silo(57, 17, 2.8).silo(66, 17, 2.8).silo(57, 45, 2.8).silo(66, 45, 2.8).prop('press', 58, 28, 8, 3).prop('press', 58, 34, 8, 2);
+    m.box(80, 15, 3, 6).box(86, 15, 3, 6).box(80, 41, 3, 6).box(86, 41, 3, 6).crate(53, 23, 2).crate(54, 23).crate(72, 40, 2).crate(35, 31).crate(47, 30, 2);
+    m.prop('breaker', 47, 12, 2, 1, { kind: 1 }).prop('breaker', 72, 50, 2, 1, { kind: 1 }).prop('console', 90, 30, 1, 3, { kind: 1 });
+    for (const [x, y] of [[23, 13], [23, 49], [35, 20], [35, 42], [53, 13], [53, 49], [73, 13], [70, 31], [79, 27], [91, 13], [91, 49]]) m.pole(x, y, { on: false, group: 'works' });
+    m.pole(14, 26, { on: true, flicker: true });
+    m.scatter('rock', 4, [[9, 31]], 6);
+  },
+  stages: [
+    {
+      goal: 'Search the works', mark: [55, 32],
+      enter(s) {
+        s.addBodies(24, 31, 6, 3); s.addBodies(34, 28, 9, 5); s.addBodies(44, 40, 10, 5); s.addBodies(46, 20, 7, 4); s.addBodies(62, 24, 9, 6); s.addBodies(62, 40, 8, 5);
+        s.addPickup(23, 44, 'flares'); s.addPickup(35, 47, 'nades'); s.addPickup(47, 48, 'parts'); s.addPickup(24, 19, 'parts');
+        s.after(2, () => s.say('vale', 'My radio is hissing.'));
+      },
+      tick(s) {
+        if (s.near(29, 31, 6) && s.once('dead')) s.say('brandt', 'Dead. Dead. All of them dead. We did not do this.');
+        if (s.near(40, 31, 6) && s.once('runner')) {
+          // One harrow comes running, and it is not running at you.
+          s.addHarrow(56, 31.5, { flee: [44, 32] });
+          s.vars.ghost = s.addGleaner(58, 32, { calm: true });
+          s.vars.ghost.show = 0; s.vars.ghost.shy = true;
+          s.after(1.35, () => {
+            const h = s.harrows[0], g = s.vars.ghost;
+            if (h) { g.x = h.x + 1.6; g.y = h.y; g.a = Math.PI; g.swing = 1; g.show = 1; s.emit('strike', { x: g.x, y: g.y, a: g.a }); s.hurtHarrow(h, 999, Math.PI, g); }
+          });
+          s.after(3.4, () => { s.vars.ghost.gone = true; s.emit('cloak', { x: s.vars.ghost.x, y: s.vars.ghost.y }); });
+          s.after(3.8, () => s.say('yun', 'It was running away. It was scared. What was that? What was that?'));
+        }
+        return s.vars.runner && s.near(55, 32, 5) && s.stageTime > 4;
+      },
+    },
+    {
+      goal: 'Kill what is hunting you', at: [55, 32], mark: (s) => s.gleaners.filter((g) => g.show > 0.4).map((g) => [g.x, g.y]),
+      enter(s) {
+        s.addPickup(56, 24, 'flares'); s.addPickup(69, 36, 'med');
+        s.addGleaner(68, 38, { wait: 3 });
+        s.say('okafor', 'Backs together. It bends light, so give it some. Keep a lamp on it and shoot what shines.');
+      },
+      tick: (s) => s.gleaners.length === 0,
+    },
+    {
+      goal: 'Restore the lights at both breakers', at: [55, 32], mark: open('fuses'),
+      enter(s) {
+        s.vars.n = 0;
+        s.vars.fuses = [[48, 14], [73, 49]].map(([x, y]) => s.addUse(x, y, { label: 'Reset the breaker', time: 2.4, r: 2.3, done: () => { s.vars.n++; if (s.vars.n === 1) s.addGleaner(62, 31, { wait: 2 }); } }));
+        s.addGleaner(40, 31, { wait: 4 });
+        s.pack(66, 23, 5); s.pack(32, 41, 5);
+        s.addPickup(53, 47, 'flares'); s.addPickup(43, 13, 'med'); s.addPickup(72, 21, 'nades');
+        s.say('wren', 'That was not a harrow. Lantern, I have no file for that. I have no file for anything like that.');
+      },
+      tick: (s) => s.vars.n >= 2,
+      pass: (s) => s.setLamps('works', true),
+    },
+    {
+      goal: 'Kill everything left in the works', at: [66, 32], mark: (s) => [...hunt(s), ...s.gleaners.filter((g) => g.show > 0.3).map((g) => [g.x, g.y])],
+      enter(s) {
+        s.addPickup(69, 26, 'med'); s.addPickup(56, 38, 'nades'); s.addPickup(56, 30, 'flares');
+        s.say('brandt', 'Lights! I can see it. I can see three of them.');
+        s.wave([[84, 28], [84, 35]], 12, 5);
+        while (s.gleaners.length < 3) s.addGleaner(80 + s.gleaners.length * 4, 30, { wait: 2 });
+      },
+      tick: (s) => allDead(s) && s.gleaners.length === 0,
+    },
+    { goal: 'Read the works log', at: [72, 29], mark: [88, 31], enter(s) { s.addUse(88.6, 31.5, { label: 'Read the works log', time: 1.4, r: 2.4, done: () => { s.vars.read = true; } }); s.addPickup(83, 38, 'parts'); s.addPickup(83, 24, 'parts'); }, tick: (s) => s.vars.read },
+  ],
+  after: [
+    ['yun', 'Works log, day sixteen. "They walked past us. They stood in the hall and killed two hundred harrows, and they walked past us. Then someone turned on a lamp."'],
+    ['okafor', 'They are here for the harrows. We are just carrying the thing that calls them.'],
+    ['wren', 'The log has a name for them. Gleaners. The ones who come after the harvest and clean the field.'],
+  ],
+};
+
+// ------------------------------------------------------------------ 5
+const threeSides = {
+  id: 'three-sides', swarm: 1.35, name: 'Three Sides', place: 'Halden quarry', size: [96, 78], seed: 47, start: [10, 68],
+  brief: [
+    ['wren', 'The harrows started in the Halden quarry. Four burrows are open there. Collapse them and we cut the swarm off at the root.'],
+    ['brandt', 'And the gleaners?'],
+    ['wren', 'They have had the same idea.'],
+    ['okafor', 'They kill harrows. We kill harrows. They also kill us. Let the first two get busy with each other and stay out of the middle.'],
+  ],
+  build(m) {
+    m.rim(3);
+    m.road(4, 65, 60, 5).road(60, 40, 5, 30).road(25, 38, 40, 5).road(25, 12, 5, 30).road(60, 12, 5, 30);
+    // Quarry terraces: long rock faces with ramps between.
+    const face = (x, y, len, dir) => { for (let i = 0; i < len; i += 2) m.rock(x + (dir === 'h' ? i : 0), y + (dir === 'h' ? 0 : i), 1.7); };
+    face(6, 56, 15, 'h'); face(30, 56, 25, 'h'); face(72, 58, 16, 'h');
+    face(36, 28, 20, 'h'); face(12, 30, 8, 'h'); face(72, 34, 16, 'h'); face(44, 7, 14, 'v'); face(48, 47, 6, 'v');
+    m.box(33, 60, 5, 2).box(46, 71, 5, 2).truck(38, 45, 'h').truck(67, 49, 'v').truck(30, 20, 'v').prop('crusher', 52, 32, 6, 4).prop('crusher', 14, 38, 5, 4);
+    m.silo(82, 50, 3).silo(74, 9, 2.6).box(34, 34, 5, 2).box(68, 20, 2, 5);
+    for (const [x, y, r] of [[15, 18, 6], [80, 22, 6], [80, 66, 6], [38, 16, 6]]) m.churn(x, y, r);
+    m.room(82, 38, 9, 7, [['w', 3, 2]], { tint: 3, tall: 3 }).prop('hatch', 87, 40, 2, 2, { kind: 1 });
+    m.crate(44, 40, 2).crate(45, 40).crate(57, 62, 2).crate(22, 60).crate(66, 44).bags(56, 44, 3, 1).bags(29, 44, 3, 1);
+    m.pole(24, 62, { on: true, flicker: true }).pole(58, 46, { on: true }).pole(32, 11, { on: true, flicker: true }).pole(66, 30, { on: false }).pole(80, 47, { on: true });
+    m.scatter('rock', 14, [[10, 68], [15, 18], [80, 22], [80, 66], [38, 16], [62, 42]], 7);
+  },
+  stages: [
+    {
+      goal: 'Collapse four burrows', mark: (s) => s.burrows.filter((b) => b.alive).map((b) => [b.x, b.y]),
+      enter(s) {
+        for (const [x, y] of [[80, 66], [80, 22], [38, 16], [15, 18]]) { s.addBurrow(x, y, { rate: 3.6, cap: 8, wake: 22 }); s.pack(x, y + 3, 4); }
+        s.pack(45, 41, 5); s.pack(62, 52, 4);
+        s.addGleaner(62, 30, { wait: 1 }); s.addGleaner(70, 44, { wait: 1 });
+        for (const [x, y, w] of [[42, 60, 'nades'], [54, 67, 'med'], [66, 61, 'flares'], [48, 36, 'med'], [58, 38, 'nades'], [28, 32, 'flares'], [66, 16, 'med'], [32, 26, 'nades'], [20, 24, 'med'], [22, 44, 'parts'], [86, 54, 'parts'], [52, 14, 'parts'], [85, 42.5, 'parts']]) s.addPickup(x, y, w);
+        s.after(2, () => s.say('yun', 'I can hear cutting. They are already in there.'));
+      },
+      tick(s) {
+        const left = s.burrows.filter((b) => b.alive).length;
+        if (left < 4 && s.once('b1')) s.say('okafor', 'One down. Three to go.');
+        if (left < 3 && s.once('b2')) { s.say('sorley', 'Lantern Squad? This is Sorley. I am alive. I am under the beacon at Highfield. Please listen to me.'); s.addGleaner(46, 34, { wait: 2 }); }
+        if (left < 2 && s.once('b3')) s.say('sorley', 'The gleaners do not hate you. To them, a lamp is how you feed a harrow. They think you are the farmers.');
+        // Fresh gleaners keep arriving, though never many at once.
+        if (s.gleaners.length === 0 && !s.vars.wait) { s.vars.wait = true; s.after(24, () => { s.vars.wait = false; if (s.gleaners.length < 2) s.addGleaner(s.rng.pick([46, 62]), 38, { wait: 2 }); }); }
+        return left === 0;
+      },
+    },
+    {
+      goal: 'Kill every harrow in the quarry', at: [45, 40], mark: hunt,
+      enter(s) { s.say('brandt', 'Burrows are shut. Whatever is up here is all there is.'); if (s.harrowsLeft() < 10) s.wave([[30, 40], [58, 40], [62, 60]], 16, 5); s.addPickup(47, 38, 'med'); s.addPickup(43, 42, 'nades'); },
+      tick: allDead,
+    },
+    {
+      goal: 'Get to the maintenance hatch', at: [62, 42], mark: [86, 41],
+      enter(s) {
+        for (const g of s.gleaners) g.gone = true;
+        s.after(0.5, () => s.say('sorley', 'There is a hatch by the crane shed. It runs all the way to Highfield. Come and see what the beacon is for.'));
+        s.addUse(86, 41, { label: 'Open the hatch', time: 1.5, r: 2.4, done: () => { s.vars.out = true; } });
+        s.pack(80, 43, 6);
+      },
+      tick(s) {
+        if (s.near(76, 43, 5) && s.once('watch')) {
+          const g = s.addGleaner(77, 50, { calm: true });
+          g.show = 0.4; g.a = -1.5;
+          s.say('vale', 'It is right there. It is looking at us. It is just looking.');
+          s.after(6, () => { g.gone = true; s.emit('cloak', { x: g.x, y: g.y }); });
+        }
+        return s.vars.out;
+      },
+    },
+  ],
+  after: [
+    ['sorley', 'Highfield has a harvest beacon. Four billion candela. On a clear night every harrow on this continent can see it.'],
+    ['okafor', 'You want to call all of them. To one place.'],
+    ['sorley', 'I want to end it in one place. I only ever needed someone to stand there.'],
+  ],
+};
+
+// ------------------------------------------------------------------ 6
+const lastLight = {
+  id: 'last-light', swarm: 1.15, name: 'Last Light', place: 'Highfield beacon', size: [86, 86], seed: 58, start: [43, 77],
+  brief: [
+    ['wren', 'If you light that beacon, every harrow that can walk will come. I have one ship and no artillery. Say it out loud for me, Sergeant.'],
+    ['okafor', 'We light it. We hold it. When they are all there, Sorley drops the beacon\'s reactor charge on the field, and we shoot what is left.'],
+    ['sorley', 'And the gleaners will come too. They always come to where the harrows are.'],
+    ['okafor', 'Then let them see whose side the light is on.'],
+  ],
+  build(m) {
+    m.rim();
+    m.road(40, 52, 6, 31).road(4, 40, 78, 6).road(40, 4, 6, 30);
+    m.slab(28, 28, 30, 30);
+    m.prop('beacon', 40, 38, 6, 6);
+    m.prop('console', 42, 45, 2, 1, { kind: 1 });
+    m.bags(30, 33, 1, 5).bags(30, 47, 1, 5).bags(55, 33, 1, 5).bags(55, 47, 1, 5).bags(33, 30, 5, 1).bags(47, 30, 5, 1).bags(33, 55, 5, 1).bags(47, 55, 5, 1);
+    m.crate(36, 36, 2).crate(49, 36, 2).crate(36, 49, 2).crate(49, 49, 2).box(20, 24, 2, 5).box(63, 24, 2, 5).box(20, 56, 5, 2).box(61, 57, 5, 2);
+    m.field(5, 5, 32, 19, { crops: 0.55 }).field(49, 5, 32, 19, { crops: 0.55 }).field(5, 60, 32, 20, { crops: 0.55 }).field(49, 60, 32, 20, { crops: 0.55 });
+    m.house(9, 30, 7, 6, { tint: 2 }).house(70, 49, 7, 6, { tint: 1 }).silo(72, 33, 2.8).silo(12, 52, 2.8).truck(37, 64, 'v').truck(47, 22, 'v');
+    m.pole(32, 32, { on: false, group: 'field' }).pole(53, 32, { on: false, group: 'field' }).pole(32, 53, { on: false, group: 'field' }).pole(53, 53, { on: false, group: 'field' }).pole(38, 70, { on: true, flicker: true });
+    m.scatter('tree', 10, [[43, 77], [43, 43]], 15).scatter('rock', 8, [[43, 77], [43, 43]], 15);
+  },
+  stages: [
+    {
+      goal: 'Fight through to the beacon', mark: [43, 47],
+      enter(s) {
+        s.pack(43, 62, 7); s.pack(43, 52, 6); s.pack(24, 43, 6); s.pack(62, 43, 6);
+        s.addGleaner(35, 58, { wait: 2 }); s.addGleaner(52, 50, { wait: 3 });
+        s.addPickup(46, 72, 'flares'); s.addPickup(33, 66, 'nades'); s.addPickup(52, 66, 'med');
+        s.after(1.5, () => s.say('sorley', 'I can see your lamps from up here. So can they. Hurry.'));
+      },
+      tick: (s) => s.near(43, 48, 4),
+    },
+    {
+      goal: 'Light the beacon', at: [43, 50], mark: [43, 46.5],
+      enter(s) {
+        for (const [x, y, w] of [[34, 34, 'nades'], [51, 34, 'nades'], [34, 51, 'flares'], [51, 51, 'med'], [38, 47, 'med']]) s.addPickup(x, y, w);
+        s.addUse(43, 46.6, { label: 'Light the beacon', time: 2.2, r: 2.4, done: () => { s.vars.lit = true; } });
+        s.say('okafor', 'Take everything in those crates. There is no second try at this.');
+      },
+      tick: (s) => s.vars.lit,
+      pass(s) { s.setLamps('field', true); s.vars.beacon = true; s.emit('beacon'); },
+    },
+    {
+      goal: 'Hold the beacon', at: [43, 50],
+      enter(s) {
+        const N = [[36, 14], [50, 14]], S = [[36, 72], [50, 72]], W = [[10, 42], [16, 44]], E = [[76, 42], [70, 44]];
+        for (const g of s.gleaners) g.gone = true;
+        s.wave(S, 12, 4);
+        s.after(8, () => s.say('yun', 'The horizon is moving. The whole horizon.'));
+        s.after(16, () => s.wave([...W, ...E], 16, 5));
+        s.after(33, () => { s.wave([...N, ...S], 20, 6); s.addPickup(40, 48, 'nades'); });
+        s.after(40, () => {
+          for (const [x, y] of [[43, 53], [35, 43], [51, 43]]) { const g = s.addGleaner(x, y, { calm: true }); g.show = 0; g.a = Math.atan2(43 - y, 43 - x); }
+          s.after(1.4, () => s.say('vale', 'Behind us! Gleaners inside the line, three of them, and they are not moving.'));
+          s.after(5, () => s.say('okafor', 'Hold your fire. Hold. They are facing out.'));
+          s.after(8, () => { s.makeTruce(); s.say('gleaner', 'LAMP. HARROW. SAME FIELD. CUT.'); });
+        });
+        s.after(56, () => { s.wave([...N, ...E, ...W], 26, 7); s.addPickup(46, 48, 'med'); s.addPickup(38, 41, 'flares'); });
+        s.after(78, () => { s.wave([...N, ...S, ...E, ...W], 34, 10); s.addPickup(43, 35, 'nades'); s.say('sorley', 'Reactor charge at eighty percent. Keep them out there a little longer!'); });
+        s.after(98, () => s.wave([...N, ...S, ...E, ...W], 30, 9));
+      },
+      tick(s) { s.meter = { label: 'Reactor charge', value: s.stageTime / 116 }; return s.stageTime > 116; },
+      pass: (s) => { if (!s.truce) s.makeTruce(); },
+    },
+    {
+      goal: 'Kill the last harrows on Fallow', at: [43, 48], mark: hunt,
+      enter(s) {
+        while (s.gleaners.length < 3) s.addGleaner(37 + s.gleaners.length * 6, 50, { wait: 1 });
+        s.emit('sweep');
+        s.say('sorley', 'Get down!');
+        // The charge clears the field, but not the slab the squad stands on.
+        for (const h of [...s.harrows]) if (Math.hypot(h.x - 43, h.y - 43) > 15) s.hurtHarrow(h, 999, Math.atan2(h.y - 43, h.x - 43), null);
+        s.queue.length = 0;
+        s.addPickup(43, 48.5, 'med');
+        s.after(3, () => { s.wave([[20, 43], [66, 43], [43, 66], [43, 20]], 24, 6); s.say('okafor', 'That is most of them. This is the rest. Together, now!'); });
+      },
+      tick: (s) => s.stageTime > 4 && allDead(s),
+    },
+    {
+      goal: 'Walk back to the road', at: [43, 50], mark: [43, 66],
+      enter(s) { for (const g of s.gleaners) { g.calm = true; g.vx = g.vy = 0; } s.after(1, () => s.say('wren', 'Lantern, I have no movement. Anywhere. The whole continent is still.')); s.after(6, () => s.say('yun', 'They are just standing there. Do we wave?')); },
+      tick(s) {
+        if (s.near(43, 60, 5) && s.once('bye')) for (const g of s.gleaners) { g.gone = true; s.emit('cloak', { x: g.x, y: g.y }); }
+        return s.near(43, 66, 3);
+      },
+    },
+  ],
+  after: [
+    ['sorley', 'It is quiet. I had forgotten what this place sounds like when it is quiet.'],
+    ['okafor', 'Captain, one of them left something on the road. It is a lamp. A Halden work lamp, switched off, set down very carefully.'],
+    ['wren', 'Sergeant, I pulled the rest of the Halden filing. Fallow was the first world they seeded with harrows. There are forty more.'],
+    ['okafor', 'Then somebody should go and turn their lights off.'],
+  ],
+};
+
+export const MISSIONS = [deadAir, elevenThousand, seedVault, cleanCuts, threeSides, lastLight];

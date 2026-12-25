@@ -1,0 +1,57 @@
+# Abandoned World
+
+A top-down squad shooter for the browser. Fallow, a farm world of eleven thousand people, stopped answering nineteen days ago. You lead the four marines sent to find out why.
+
+![Title screen](docs/title.jpg)
+
+## Play
+
+```
+npm start
+```
+
+Then open http://localhost:8080. You need Node 20 or newer and nothing else: there is no build step and nothing to install. Any static host works too, GitHub Pages included. Opening `index.html` straight from disk does not work, because browsers block ES modules there.
+
+| | Keyboard and mouse | Gamepad | Touch |
+|---|---|---|---|
+| Move, aim | WASD, mouse | Sticks | Drag left half, drag right half |
+| Fire | Left button | Right trigger | Push the right stick out |
+| Grenade, flare | G or right button, Q | Right and left bumper | Bomb, Flare |
+| Lamps on or off | F | Y | Lamps |
+| Shove | Space | B | Shove |
+| Use, revive, set charge | Hold E | Hold X | Hold Use |
+| Squad holds or follows | C | D-pad up | Hold |
+| Switch marine | 1 to 4, Tab | D-pad sideways | Swap |
+| Sprint, reload | Shift, R | Left trigger, A | Push the left stick to its edge |
+
+## How it works
+
+Three sides, one unit each.
+
+- **Marines.** You steer one and the other three follow, shoot and revive. If yours goes down, you take over another.
+- **Harrows.** Fast, numerous and melee only. They were bred to follow work lamps, so light draws them and flares lure them.
+- **Gleaners.** They arrive later. Nearly invisible, and two cuts will drop a marine. Lamps and flares strip the cloak. They came for the harrows, not for you.
+
+So the lamp key matters most: lamps on shows you the gleaners, lamps off hides you from the harrows.
+
+![A gleaner caught in the lamps](docs/gleaner.jpg)
+
+The campaign is six missions with briefings, checkpoints, salvage and upgrades, on three difficulties. Progress is saved in the browser.
+
+## Code
+
+| Path | What is there |
+|---|---|
+| `src/sim/` | The whole game with no graphics: map, pathfinding, units, missions. Runs in Node. |
+| `src/sim/missions.js` | Maps, objectives, scripting and dialogue. Start here to add a mission. |
+| `src/view/` | Three.js scenery, models, lights and effects, all generated in code |
+| `src/ui/` | HUD, menus, input |
+| `src/audio.js` | Sound and music, synthesised at run time |
+| `test/bot.js` | A simple player that the tests use to finish every mission |
+
+```
+npm test                         # the bot plays every mission and checkpoint
+npm run balance -- 5 veteran     # win rates over 5 seeds on one difficulty
+```
+
+`vendor/` holds [Three.js](https://threejs.org) (MIT) and the Barlow and Big Shoulders fonts (OFL), with their licences.

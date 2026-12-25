@@ -1,0 +1,944 @@
+// The whole game without a screen: positions in metres, time in seconds.
+// The view reads this state and drains `events`; nothing here touches the DOM,
+// so tests can play full missions in Node.
+import { GameMap, Flow, HIGH, castRay, sees, walksTo, moveCircle } from './map.js';
+import { makeRng } from './rng.js';
+import { noUpgrades } from './upgrades.js';
+
+export const TICK = 1 / 60;
+export const MAX_HARROWS = 100;
+
+export const DIFFICULTY = {
+  recruit: { name: 'Recruit', hurt: 0.55, tough: 0.85, count: 0.75 },
+  regular: { name: 'Regular', hurt: 1, tough: 1, count: 1 },
+  veteran: { name: 'Veteran', hurt: 1.2, tough: 1.1, count: 1.12 },
+};
+
+export const SQUAD = [
+  { id: 'okafor', name: 'Okafor', rank: 'Sergeant', color: 0xffc46b },
+  { id: 'brandt', name: 'Brandt', rank: 'Corporal', color: 0xff7d5c },
+  { id: 'yun', name: 'Yun', rank: 'Private', color: 0x7fe0c3 },
+  { id: 'vale', name: 'Vale', rank: 'Private', color: 0xb9a5ff },
+];
+
+const SLOTS = [[-1.7, -1.6], [-1.7, 1.6], [-3.1, 0]];
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const turnTo = (a, b) => {
+  let d = (b - a) % TAU;
+  if (d > Math.PI) d -= TAU;
+  if (d < -Math.PI) d += TAU;
+  return d;
+};
+
+export const blankInput = () => ({
+  mx: 0, my: 0, // move, length 0..1
+  aim: null, // {x, y} world point, or null to face the way you walk
+  fire: false, sprint: false, use: false,
+  grenade: false, flare: false, shove: false, reload: false, // one-shot
+  lamps: false, hold: false, swap: -1, next: false, // one-shot
+});
+
+export class Sim {
+  constructor(mission, { difficulty = 'regular', upgrades = noUpgrades(), stage = 0, seed = 11 } = {}) {
+    this.mission = mission;
+    this.level = { ...DIFFICULTY[difficulty] };
+    this.level.count *= mission.swarm ?? 1;
+    this.up = { ...noUpgrades(), ...upgrades };
+    this.rng = makeRng(seed + stage * 101);
+    this.map = new GameMap(mission.size[0], mission.size[1], mission.seed ?? 7);
+    this.events = [];
+    this.t = 0;
+    this.over = null; // 'won' | 'lost'
+    this.timers = [];
+    this.nextId = 1;
+
+    this.marines = [];
+    this.harrows = [];
+    this.gleaners = [];
+    this.grenades = [];
+    this.flares = [];
+    this.burrows = [];
+    this.pickups = [];
+    this.uses = []; // things you hold E on
+    this.queue = []; // harrows still digging their way up
+    this.bodies = []; // scenery corpses, for the view
+    this.vars = {};
+    this.truce = false;
+    this.lampsOn = true;
+    this.holding = false;
+    this.meter = null; // {label, value 0..1}
+    this.prompt = null;
+    this.loud = -9; // last time the player fired
+    this.stats = { kills: 0, gleaners: 0, shots: 0, hits: 0, downs: 0, parts: 0, time: 0 };
+
+    this.flowMarines = new Flow(this.map);
+    this.flowLeader = new Flow(this.map);
+    this.flowFlares = new Flow(this.map);
+    this.flowHarrows = new Flow(this.map);
+    this.flowClock = 0;
+
+    mission.build(this.map, this);
+    const start = mission.stages[stage].at ?? mission.start;
+    this.spawnSquad(start[0], start[1]);
+    for (let i = 0; i < stage; i++) mission.stages[i].pass?.(this);
+    this.stage = -1;
+    this.enterStage(stage);
+    this.refreshFlows(true);
+  }
+
+  // ---------------------------------------------------------------- helpers
+  emit(type, data = {}) { this.events.push({ type, ...data }); }
+  say(who, text) { this.emit('radio', { who, text }); }
+  after(seconds, fn) { this.timers.push({ at: this.t + seconds, fn }); }
+  once(key) { if (this.vars[key]) return false; this.vars[key] = true; return true; }
+  get leader() { return this.marines[this.lead]; }
+  up_() { return this.marines.filter((m) => m.state === 'up'); }
+  near(x, y, r) { return this.marines.some((m) => m.state === 'up' && Math.hypot(m.x - x, m.y - y) < r); }
+  harrowsLeft() { return this.harrows.length + this.queue.length; }
+
+  enterStage(i) {
+    this.stage = i;
+    this.stageTime = 0;
+    this.meter = null;
+    const s = this.mission.stages[i];
+    this.emit('stage', { index: i, goal: s.goal });
+    s.enter?.(this);
+  }
+
+  marks() {
+    const s = this.mission.stages[this.stage];
+    const m = typeof s.mark === 'function' ? s.mark(this) : s.mark;
+    if (!m?.length) return [];
+    return Array.isArray(m[0]) ? m : [m];
+  }
+
+  // ---------------------------------------------------------------- spawning
+  spawnSquad(x, y) {
+    const hp = 100;
+    SQUAD.forEach((who, i) => {
+      const off = i === 0 ? [0, 0] : SLOTS[i - 1];
+      const m = {
+        kind: 'marine', id: this.nextId++, who, index: i, x: x + off[0], y: y + off[1], a: 0, vx: 0, vy: 0, step: 0,
+        hp, max: hp, state: 'up', bleed: 0, revive: 0, ammo: this.magazine(), reload: 0, cool: 0, heat: 0,
+        stamina: 1, sprinting: false, hurt: 0, quiet: 9, shove: 0, look: 0, burst: 0, stuck: 0, kills: 0, medic: null,
+      };
+      moveCircle(this.map, m, 0, 0, 0.42);
+      this.marines.push(m);
+    });
+    this.lead = 0;
+    this.nades = 2 + this.up.pouch;
+    this.flareCount = 2 + this.up.pouch;
+    this.heading = 0;
+  }
+
+  magazine() { return 40 + this.up.mag * 10; }
+  lampReach() { return 14 * (1 + this.up.lamp * 0.14); }
+
+  addHarrow(x, y, o = {}) {
+    const { rng } = this;
+    const max = 52 * this.level.tough;
+    const h = {
+      kind: 'harrow', id: this.nextId++, x, y, a: rng.range(0, TAU), vx: 0, vy: 0, hp: max, max,
+      rise: o.erupt ? 0.75 : 0, aware: !!o.aware, homeX: x, homeY: y, wander: rng.range(0, 3), goal: null,
+      speed: rng.range(5.2, 6.4), cool: rng.range(0, 0.5), lunge: 0, lungeCool: rng.range(0.5, 2.5), think: rng.range(0, 0.25),
+      step: rng.range(0, 6), hit: 0, px: 0, py: 0, size: rng.range(0.9, 1.15), flee: o.flee ?? null,
+    };
+    this.harrows.push(h);
+    if (o.erupt) this.emit('erupt', { x, y });
+    return h;
+  }
+
+  // A sleeping group. Count follows difficulty.
+  pack(x, y, n, o = {}) {
+    const total = Math.max(1, Math.round(n * (o.exact ? 1 : this.level.count)));
+    for (let i = 0; i < total; i++) {
+      const p = this.openNear(x, y, o.r ?? 1 + Math.sqrt(total) * 0.9);
+      if (this.harrows.length < MAX_HARROWS) this.addHarrow(p.x, p.y, o);
+      else this.queue.push({ at: this.t + 1, x: p.x, y: p.y, o: { ...o, erupt: true } });
+    }
+  }
+
+  // A hunting group that digs up over `over` seconds from any of `points`.
+  wave(points, n, over = 3) {
+    const total = Math.max(1, Math.round(n * this.level.count));
+    for (let i = 0; i < total; i++) {
+      const [x, y] = points[i % points.length];
+      this.queue.push({ at: this.t + (i / total) * over, x, y, o: { erupt: true, aware: true } });
+    }
+  }
+
+  openNear(x, y, r) {
+    for (let i = 0; i < 40; i++) {
+      const a = this.rng() * TAU, d = Math.sqrt(this.rng()) * (r + i * 0.1);
+      const p = { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d };
+      if (this.map.free(p.x, p.y, 0.5)) return p;
+    }
+    return { x, y };
+  }
+
+  addBurrow(x, y, o = {}) {
+    const b = { id: this.nextId++, x, y, hp: 540, alive: true, rate: o.rate ?? 4, cap: o.cap ?? 9, clock: this.rng.range(1, 3), wake: o.wake ?? 24, awake: false };
+    this.burrows.push(b);
+    b.use = this.addUse(x, y, {
+      label: 'Set the charge', time: 1.8, r: 2.9,
+      done: () => {
+        this.emit('armed', { x, y });
+        this.say(this.leader.who.id, 'Charge set. Back off!');
+        this.after(3.2, () => { this.explode(x, y, 5.5, 200); this.collapse(b); });
+      },
+    });
+    return b;
+  }
+
+  collapse(b) {
+    if (!b.alive) return;
+    b.alive = false;
+    b.use.on = false;
+    this.emit('collapse', { x: b.x, y: b.y });
+  }
+
+  addGleaner(x, y, o = {}) {
+    const max = 430 * this.level.tough;
+    const g = {
+      kind: 'gleaner', id: this.nextId++, x, y, a: 0, vx: 0, vy: 0, hp: max, max, mode: 'stalk', clock: 0,
+      show: 0, lit: 0, nerve: this.rng.range(3, 7), side: this.rng.sign(), step: 0, target: null, cool: o.wait ?? 1.5, calm: !!o.calm, swing: 0,
+    };
+    this.gleaners.push(g);
+    return g;
+  }
+
+  addUse(x, y, { label, time = 1.5, r = 2.2, done, on = true }) {
+    const u = { id: this.nextId++, x, y, label, time, r, done, on, value: 0 };
+    this.uses.push(u);
+    return u;
+  }
+
+  // Scattered rocks can land on a crate's spot, so step aside if need be.
+  addPickup(x, y, what) {
+    const p = this.map.free(x, y, 0.4) ? { x, y } : this.openNear(x, y, 0.5);
+    this.pickups.push({ id: this.nextId++, x: p.x, y: p.y, what });
+  }
+  addBody(x, y, cut = false) { this.bodies.push({ x, y, cut, a: this.rng() * TAU }); }
+  addBodies(x, y, n, r = 4) { for (let i = 0; i < n; i++) { const p = this.openNear(x, y, r); this.addBody(p.x, p.y, true); } }
+
+  setLamps(group, on) {
+    for (const l of this.map.lamps) if (l.group === group) l.on = on;
+    this.emit('power', { on });
+  }
+
+  openGate(id) { if (this.map.openGate(id)) { this.emit('gate', { id }); this.flowClock = 0; } }
+
+  // ---------------------------------------------------------------- tick
+  step(dt, input) {
+    if (this.over) return;
+    this.t += dt;
+    this.stageTime += dt;
+    this.stats.time += dt;
+    for (let i = this.timers.length - 1; i >= 0; i--)
+      if (this.timers[i].at <= this.t) this.timers.splice(i, 1)[0].fn();
+
+    this.refreshFlows();
+    this.command(input);
+    for (const m of this.marines) this.stepMarine(m, dt, input);
+    this.stepUses(dt, input);
+    this.stepThrown(dt);
+    this.stepBurrows(dt);
+    this.stepQueue();
+    this.crowd();
+    for (const h of this.harrows) this.stepHarrow(h, dt);
+    for (const g of this.gleaners) this.stepGleaner(g, dt);
+    this.harrows = this.harrows.filter((h) => h.hp > 0);
+    this.gleaners = this.gleaners.filter((g) => g.hp > 0 && !g.gone);
+    this.stepPickups();
+
+    if (!this.marines.some((m) => m.state === 'up')) { this.over = 'lost'; this.emit('lost'); return; }
+    const s = this.mission.stages[this.stage];
+    if (s.tick(this, dt)) {
+      s.pass?.(this);
+      if (this.stage + 1 < this.mission.stages.length) this.enterStage(this.stage + 1);
+      else { this.over = 'won'; this.emit('won'); }
+    }
+  }
+
+  refreshFlows(force = false) {
+    if (!force && this.t < this.flowClock) return;
+    this.flowClock = this.t + 0.2;
+    this.flowMarines.build(this.up_());
+    this.flowLeader.build([this.leader]);
+    if (this.flares.length) this.flowFlares.build(this.flares.filter((f) => f.down));
+    if (this.gleaners.length) this.flowHarrows.build(this.harrows);
+  }
+
+  command(input) {
+    const lead = this.leader;
+    if (lead.state !== 'up') this.promote();
+    if (input.swap >= 0 && this.marines[input.swap]?.state === 'up') this.setLead(input.swap);
+    if (input.next) {
+      for (let k = 1; k <= 4; k++) {
+        const i = (this.lead + k) % 4;
+        if (this.marines[i].state === 'up') { this.setLead(i); break; }
+      }
+    }
+    if (input.lamps) { this.lampsOn = !this.lampsOn; this.emit('lamps', { on: this.lampsOn }); }
+    if (input.hold) {
+      this.holding = !this.holding;
+      for (const m of this.marines) { m.postX = m.x; m.postY = m.y; }
+      this.emit('hold', { on: this.holding });
+    }
+    const m = this.leader;
+    if (m.state !== 'up') return;
+    if (input.grenade) this.throwThing(m, input, 'grenade');
+    if (input.flare) this.throwThing(m, input, 'flare');
+    if (input.shove) this.shoveFrom(m);
+    if (input.reload && m.reload <= 0 && m.ammo < this.magazine()) this.startReload(m);
+    input.grenade = input.flare = input.shove = input.reload = input.lamps = input.hold = input.next = false;
+    input.swap = -1;
+  }
+
+  setLead(i) {
+    if (i === this.lead) return;
+    this.lead = i;
+    this.flowClock = 0;
+    this.emit('lead', { index: i });
+  }
+
+  promote() {
+    const old = this.leader;
+    const next = this.up_().sort((a, b) => dist(a, old) - dist(b, old))[0];
+    if (next) this.setLead(next.index);
+  }
+
+  // ---------------------------------------------------------------- marines
+  stepMarine(m, dt, input) {
+    m.hurt = Math.max(0, m.hurt - dt * 2.5);
+    if (m.state === 'down') {
+      if (!m.helped) { m.bleed -= dt; m.revive = Math.max(0, m.revive - dt * 0.5); }
+      m.helped = false;
+      if (m.bleed <= 0) { m.state = 'out'; this.emit('out', { index: m.index }); }
+      return;
+    }
+    if (m.state !== 'up') return;
+    m.cool -= dt;
+    m.shove -= dt;
+    m.quiet += dt;
+    m.heat = Math.max(0, m.heat - dt * 2.2);
+    if (m.reload > 0) {
+      m.reload -= dt;
+      if (m.reload <= 0) { m.ammo = this.magazine(); this.emit('reloaded', { index: m.index }); }
+    }
+    const cap = 45 + this.up.medic * 15;
+    if (m.quiet > 5 && m.hp < cap) m.hp = Math.min(cap, m.hp + dt * (4 + this.up.medic * 2));
+    if (m === this.leader) this.driveLeader(m, dt, input);
+    else this.driveMate(m, dt);
+    m.step += Math.hypot(m.vx, m.vy) * dt;
+  }
+
+  walk(m, wx, wy, dt, grip = 14) {
+    const k = Math.min(1, dt * grip);
+    m.vx += (wx - m.vx) * k;
+    m.vy += (wy - m.vy) * k;
+    moveCircle(this.map, m, m.vx * dt, m.vy * dt, 0.42);
+  }
+
+  driveLeader(m, dt, input) {
+    let l = Math.hypot(input.mx, input.my);
+    const mx = l > 1 ? input.mx / l : input.mx, my = l > 1 ? input.my / l : input.my;
+    l = Math.min(1, l);
+    m.sprinting = input.sprint && l > 0.3 && m.stamina > 0.02 && !input.fire;
+    m.stamina = clamp(m.stamina + (m.sprinting ? -dt / 3.2 : dt / 4.5), 0, 1);
+    const speed = m.sprinting ? 7.4 : input.fire ? 4 : 4.9;
+    this.walk(m, mx * speed, my * speed, dt);
+    if (l > 0.2) this.heading += turnTo(this.heading, Math.atan2(my, mx)) * Math.min(1, dt * 3);
+    let want = m.a;
+    if (input.aim) want = Math.atan2(input.aim.y - m.y, input.aim.x - m.x);
+    else if (l > 0.2) want = Math.atan2(my, mx);
+    m.a += turnTo(m.a, want) * Math.min(1, dt * 22);
+    if (input.fire && !m.sprinting) {
+      this.loud = this.t;
+      this.tryFire(m, 0.02 + m.heat * 0.05, 1);
+    }
+  }
+
+  driveMate(m, dt) {
+    const lead = this.leader;
+    // Pick someone who needs a hand, if it is safe enough to give it.
+    const down = this.marines.find((d) => d.state === 'down' && (!d.medic || d.medic === m || d.medic.state !== 'up' || d.medic === lead)
+      && dist(d, m) < 16 && this.closestTo(d) === m);
+    const foe = this.pickTarget(m);
+    let gx, gy, stop = 0.35;
+    if (down && (!foe || dist(foe, m) > 5)) {
+      down.medic = m;
+      gx = down.x; gy = down.y; stop = 1.1;
+      if (dist(m, down) < 1.4) this.help(down, dt * 0.8);
+    } else if (this.holding) {
+      gx = m.postX ?? m.x; gy = m.postY ?? m.y;
+    } else {
+      const slot = SLOTS[(m.index - this.lead + 4) % 4 - 1];
+      const c = Math.cos(this.heading), s = Math.sin(this.heading);
+      gx = lead.x + slot[0] * c - slot[1] * s;
+      gy = lead.y + slot[0] * s + slot[1] * c;
+      if (!this.map.free(gx, gy, 0.4) || castRay(this.map, lead.x, lead.y, gx, gy, 1) < 1) { gx = lead.x; gy = lead.y; stop = 1.5; }
+    }
+    let wx = 0, wy = 0;
+    const gap = Math.hypot(gx - m.x, gy - m.y);
+    if (gap > stop) {
+      const straight = walksTo(this.map, m, { x: gx, y: gy });
+      const way = straight ? { x: (gx - m.x) / gap, y: (gy - m.y) / gap } : down || this.holding ? null : this.flowLeader.dir(m.x, m.y);
+      const sp = gap > 7 ? 7.4 : gap > 3 ? 5.6 : Math.min(4.9, 1.5 + gap * 2.5);
+      if (way) { wx = way.x * sp; wy = way.y * sp; }
+    }
+    // Give ground to anything biting, and keep out of each other's boots.
+    if (foe && dist(foe, m) < 2.6 && !down) {
+      const d = dist(foe, m) || 1;
+      wx += ((m.x - foe.x) / d) * 3; wy += ((m.y - foe.y) / d) * 3;
+    }
+    for (const o of this.marines) {
+      if (o === m || o.state !== 'up') continue;
+      const d = dist(o, m);
+      if (d < 1.1 && d > 0.01) { wx += ((m.x - o.x) / d) * 2.4; wy += ((m.y - o.y) / d) * 2.4; }
+    }
+    this.walk(m, wx, wy, dt, 10);
+    // Left behind, with nothing going on: catch up off screen.
+    m.stuck = !this.holding && dist(m, lead) > 24 ? m.stuck + dt : 0;
+    if (m.stuck > 3 && !foe) { const p = this.openNear(lead.x, lead.y, 2.5); m.x = p.x; m.y = p.y; m.stuck = 0; }
+
+    const free = this.lampsOn || this.t - this.loud < 3 || (foe && (foe.aware || foe.kind === 'gleaner' || dist(foe, m) < 4));
+    if (foe && free) {
+      const lead_ = dist(foe, m) / 90;
+      const want = Math.atan2(foe.y + foe.vy * lead_ - m.y, foe.x + foe.vx * lead_ - m.x);
+      const off = turnTo(m.a, want);
+      m.a += clamp(off, -dt * 10, dt * 10);
+      if (Math.abs(off) < 0.14) {
+        m.burst += dt;
+        if (m.burst % 0.95 < 0.62) this.tryFire(m, 0.07, 0.6);
+      }
+    } else {
+      // Nothing to shoot: sweep the lamp over a share of the dark.
+      m.look -= dt;
+      if (m.look <= 0) {
+        m.look = this.rng.range(1.2, 2.8);
+        const side = [0, -0.9, 0.9, Math.PI][(m.index - this.lead + 4) % 4];
+        m.scan = this.heading + side + this.rng.range(-0.6, 0.6);
+      }
+      m.a += clamp(turnTo(m.a, m.scan ?? 0), -dt * 3, dt * 3);
+      if (m.ammo < this.magazine() * 0.4 && m.reload <= 0) this.startReload(m);
+    }
+  }
+
+  closestTo(d) {
+    let best = null, bd = Infinity;
+    for (const m of this.marines) {
+      if (m.state !== 'up' || m === this.leader) continue;
+      const q = dist(m, d);
+      if (q < bd) { bd = q; best = m; }
+    }
+    return best;
+  }
+
+  pickTarget(m) {
+    let best = null, bs = Infinity;
+    const reach = this.lampsOn ? 16 : 11;
+    const consider = (e, bias) => {
+      const d = dist(e, m) + bias;
+      if (d < bs && d < reach && sees(this.map, m, e)) { bs = d; best = e; }
+    };
+    for (const h of this.harrows) if (h.rise < 0.3) consider(h, h.aware ? 0 : 3);
+    if (!this.truce) for (const g of this.gleaners) if (g.show > 0.55 && !g.calm) consider(g, -3);
+    return best;
+  }
+
+  startReload(m) { m.reload = 1.55; this.emit('reload', { index: m.index }); }
+
+  tryFire(m, spread, power) {
+    if (m.cool > 0 || m.reload > 0) return;
+    if (m.ammo <= 0) { this.startReload(m); return; }
+    m.cool = 0.108;
+    m.ammo--;
+    m.heat = Math.min(1, m.heat + 0.12);
+    const { rng, map } = this;
+    const a = m.a + (rng() + rng() - 1) * spread;
+    const x0 = m.x + Math.cos(m.a) * 0.75 - Math.sin(m.a) * 0.22, y0 = m.y + Math.sin(m.a) * 0.75 + Math.cos(m.a) * 0.22;
+    const RANGE = 24;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    let reach = castRay(map, m.x, m.y, m.x + dx * RANGE, m.y + dy * RANGE, HIGH) * RANGE, hit = null;
+    const test = (e, r) => {
+      const ex = e.x - m.x, ey = e.y - m.y;
+      const along = ex * dx + ey * dy;
+      if (along < 0 || along > reach + r) return;
+      if (Math.abs(ex * dy - ey * dx) < r) { reach = along; hit = e; }
+    };
+    for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.62);
+    if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm) test(g, 0.55);
+    const x1 = m.x + dx * reach, y1 = m.y + dy * reach;
+    const mine = m === this.leader;
+    if (mine) { this.stats.shots++; if (hit) this.stats.hits++; }
+    this.emit('shot', { x: x0, y: y0, x1, y1, hit: hit?.kind ?? (reach < RANGE - 0.1 ? 'wall' : null), mine, index: m.index });
+    if (m.ammo % 3 === 0) this.noise(m.x, m.y, 17);
+    const dmg = 11 * (1 + this.up.rifle * 0.15) * power;
+    if (hit?.kind === 'harrow') this.hurtHarrow(hit, dmg, a, m);
+    else if (hit) this.hurtGleaner(hit, dmg, m);
+    if (m.ammo <= 0) this.startReload(m);
+  }
+
+  shoveFrom(m) {
+    if (m.shove > 0) return;
+    m.shove = 1.3;
+    this.emit('shove', { x: m.x, y: m.y, a: m.a });
+    for (const h of this.harrows) {
+      const d = dist(h, m);
+      if (d > 2.7 || h.rise > 0) continue;
+      const a = Math.atan2(h.y - m.y, h.x - m.x);
+      if (Math.abs(turnTo(m.a, a)) > 1.5) continue;
+      h.vx = Math.cos(a) * 15; h.vy = Math.sin(a) * 15; h.stun = 0.55; h.lunge = 0;
+      this.hurtHarrow(h, 9, a, m);
+    }
+    if (!this.truce) for (const g of this.gleaners)
+      if (dist(g, m) < 3 && g.mode === 'windup') { this.hurtGleaner(g, 25, m); this.fade(g); }
+  }
+
+  throwThing(m, input, kind) {
+    if (kind === 'grenade' ? this.nades <= 0 : this.flareCount <= 0) { this.emit('empty', { kind }); return; }
+    if (kind === 'grenade') this.nades--; else this.flareCount--;
+    const tx = input.aim?.x ?? m.x + Math.cos(m.a) * 8, ty = input.aim?.y ?? m.y + Math.sin(m.a) * 8;
+    const a = Math.atan2(ty - m.y, tx - m.x);
+    const want = clamp(Math.hypot(tx - m.x, ty - m.y), 2, 14);
+    const go = Math.max(0.5, castRay(this.map, m.x, m.y, m.x + Math.cos(a) * want, m.y + Math.sin(a) * want, HIGH) * want - 0.4);
+    const time = 0.35 + go * 0.04;
+    const o = { id: this.nextId++, kind, x: m.x, y: m.y, z: 1.3, x0: m.x, y0: m.y, x1: m.x + Math.cos(a) * go, y1: m.y + Math.sin(a) * go, t: 0, time, down: false };
+    if (kind === 'grenade') this.grenades.push(o);
+    else { o.life = 9 + this.up.lamp; this.flares.push(o); }
+    this.emit('throw', { kind, x: m.x, y: m.y });
+  }
+
+  stepThrown(dt) {
+    const fly = (o) => {
+      o.t += dt;
+      const k = Math.min(1, o.t / o.time);
+      o.x = o.x0 + (o.x1 - o.x0) * k;
+      o.y = o.y0 + (o.y1 - o.y0) * k;
+      o.z = 1.3 * (1 - k) + Math.sin(k * Math.PI) * 2.2 + 0.12;
+      return k >= 1;
+    };
+    this.grenades = this.grenades.filter((g) => {
+      if (!fly(g)) return true;
+      if (g.t < g.time + 0.35) return true;
+      this.explode(g.x, g.y, 4.4, 150);
+      return false;
+    });
+    this.flares = this.flares.filter((f) => {
+      if (!f.down) { if (fly(f)) { f.down = true; this.flowClock = 0; this.emit('flare', { x: f.x, y: f.y }); } return true; }
+      f.life -= dt;
+      return f.life > 0;
+    });
+  }
+
+  explode(x, y, r, dmg) {
+    this.emit('boom', { x, y, r });
+    this.noise(x, y, 26);
+    for (const h of this.harrows) {
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d < r + 0.5) { const a = Math.atan2(h.y - y, h.x - x); h.vx += Math.cos(a) * 9; h.vy += Math.sin(a) * 9; this.hurtHarrow(h, dmg * (1.15 - d / r * 0.6), a, this.leader); }
+    }
+    if (!this.truce) for (const g of this.gleaners) {
+      const d = dist(g, { x, y });
+      if (d < r + 0.5 && !g.calm) this.hurtGleaner(g, dmg * 0.75 * (1.1 - d / r * 0.6), this.leader);
+    }
+    for (const b of this.burrows) if (b.alive && Math.hypot(b.x - x, b.y - y) < r) { b.hp -= dmg * 1.25; if (b.hp <= 0) this.collapse(b); }
+  }
+
+  noise(x, y, r) {
+    for (const h of this.harrows) if (!h.aware && !h.flee && Math.hypot(h.x - x, h.y - y) < r) h.aware = true;
+    for (const b of this.burrows) if (b.alive && Math.hypot(b.x - x, b.y - y) < b.wake) b.awake = true;
+  }
+
+  hurtMarine(m, dmg, from) {
+    if (m.state !== 'up') return;
+    dmg *= this.level.hurt * (1 - this.up.plate * 0.12) * (m === this.leader ? 1 : 0.65);
+    m.hp -= dmg;
+    m.hurt = 1;
+    m.quiet = 0;
+    this.emit('bite', { x: m.x, y: m.y, index: m.index, by: from.kind, dmg });
+    if (m.hp > 0) return;
+    m.hp = 0;
+    m.state = 'down';
+    m.bleed = 32;
+    m.revive = 0;
+    m.medic = null;
+    m.vx = m.vy = 0;
+    m.reload = 0;
+    this.stats.downs++;
+    this.emit('down', { index: m.index, x: m.x, y: m.y });
+    if (m === this.leader) this.promote();
+  }
+
+  help(d, amount) {
+    d.helped = true;
+    d.revive += amount * (1 + this.up.medic * 0.35);
+    if (d.revive < 2.6) return;
+    d.state = 'up';
+    d.hp = 45 + this.up.medic * 12;
+    d.quiet = 0;
+    d.medic = null;
+    d.ammo = this.magazine();
+    this.emit('revived', { index: d.index });
+  }
+
+  stepUses(dt, input) {
+    const m = this.leader;
+    this.prompt = null;
+    if (m.state !== 'up') return;
+    const down = this.marines.filter((d) => d.state === 'down' && dist(d, m) < 1.9).sort((a, b) => dist(a, m) - dist(b, m))[0];
+    if (down) {
+      if (input.use) this.help(down, dt);
+      this.prompt = { label: `Revive ${down.who.name}`, value: down.revive / 2.6, x: down.x, y: down.y };
+      return;
+    }
+    let best = null, bd = Infinity;
+    for (const u of this.uses) {
+      const d = dist(u, m);
+      if (u.on && d < u.r && d < bd) { best = u; bd = d; }
+    }
+    for (const u of this.uses) if (u !== best || !input.use) u.value = Math.max(0, u.value - dt * 0.8);
+    if (!best) return;
+    if (input.use) {
+      best.value += dt / best.time;
+      if (best.value >= 1) { best.on = false; best.used = true; this.emit('used', { x: best.x, y: best.y, label: best.label }); best.done?.(this); return; }
+    }
+    this.prompt = { label: best.label, value: best.value, x: best.x, y: best.y };
+  }
+
+  stepPickups() {
+    this.pickups = this.pickups.filter((p) => {
+      if (!this.near(p.x, p.y, 1.3)) return true;
+      if (p.what === 'med') {
+        if (this.marines.every((m) => m.state !== 'up' || m.hp > m.max * 0.92)) return true;
+        for (const m of this.marines) if (m.state === 'up') m.hp = Math.min(m.max, m.hp + 50);
+      } else if (p.what === 'nades') this.nades = Math.min(9, this.nades + 2);
+      else if (p.what === 'flares') this.flareCount = Math.min(9, this.flareCount + 2);
+      else this.stats.parts += 30;
+      this.emit('pickup', { what: p.what, x: p.x, y: p.y });
+      return false;
+    });
+  }
+
+  // ---------------------------------------------------------------- harrows
+  stepBurrows(dt) {
+    for (const b of this.burrows) {
+      if (!b.alive) continue;
+      if (!b.awake) { if (this.near(b.x, b.y, 15)) b.awake = true; continue; }
+      b.clock -= dt;
+      if (b.clock > 0) continue;
+      b.clock = b.rate / this.level.count;
+      const mine = this.harrows.filter((h) => h.from === b.id).length;
+      if (mine >= b.cap || this.harrows.length >= MAX_HARROWS) continue;
+      const p = this.openNear(b.x, b.y, 3);
+      this.addHarrow(p.x, p.y, { erupt: true, aware: true }).from = b.id;
+    }
+  }
+
+  stepQueue() {
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const q = this.queue[i];
+      if (q.at > this.t || this.harrows.length >= MAX_HARROWS) continue;
+      this.queue.splice(i, 1);
+      const p = this.openNear(q.x, q.y, 2.5);
+      this.addHarrow(p.x, p.y, q.o);
+    }
+  }
+
+  // Push bodies apart so a pack reads as a pack and not one animal.
+  crowd() {
+    const list = this.harrows, cell = 1.3, grid = new Map();
+    for (const h of list) {
+      const k = Math.floor(h.x / cell) * 4096 + Math.floor(h.y / cell);
+      (grid.get(k) ?? grid.set(k, []).get(k)).push(h);
+    }
+    for (const h of list) {
+      const cx = Math.floor(h.x / cell), cy = Math.floor(h.y / cell);
+      h.px = 0; h.py = 0;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const near = grid.get((cx + i) * 4096 + cy + j);
+        if (near) for (const o of near) {
+          if (o === h) continue;
+          const dx = h.x - o.x, dy = h.y - o.y, d = Math.hypot(dx, dy);
+          if (d > 1.15) continue;
+          if (d < 0.01) { h.px += this.rng() - 0.5; h.py += this.rng() - 0.5; continue; }
+          h.px += (dx / d) * (1.15 - d); h.py += (dy / d) * (1.15 - d);
+        }
+      }
+    }
+  }
+
+  stepHarrow(h, dt) {
+    if (h.hp <= 0) return;
+    h.hit = Math.max(0, h.hit - dt * 6);
+    if (h.rise > 0) { h.rise -= dt; return; }
+    h.cool -= dt;
+    h.lungeCool -= dt;
+    h.think -= dt;
+    if (h.stun > 0) {
+      h.stun -= dt;
+      h.vx *= 1 - dt * 6; h.vy *= 1 - dt * 6;
+      moveCircle(this.map, h, h.vx * dt, h.vy * dt, 0.45);
+      return;
+    }
+    if (h.think <= 0) {
+      h.think = 0.18 + this.rng() * 0.1;
+      this.thinkHarrow(h);
+      if (this.tunnel(h)) return;
+    }
+
+    let wx = 0, wy = 0, sp = h.speed;
+    const prey = h.prey;
+    if (h.flee) {
+      const d = Math.hypot(h.flee[0] - h.x, h.flee[1] - h.y);
+      if (d < 1.2) { h.flee = null; h.aware = true; } else { wx = (h.flee[0] - h.x) / d; wy = (h.flee[1] - h.y) / d; sp *= 1.25; }
+    } else if (h.lure) {
+      const d = dist(h, h.lure);
+      const way = d < 2.2 ? { x: -(h.y - h.lure.y) / (d || 1), y: (h.x - h.lure.x) / (d || 1) }
+        : walksTo(this.map, h, h.lure) ? { x: (h.lure.x - h.x) / d, y: (h.lure.y - h.y) / d } : this.flowFlares.dir(h.x, h.y);
+      if (way) { wx = way.x; wy = way.y; }
+      if (d < 2.2) sp = 2.5;
+    } else if (prey) {
+      const d = dist(h, prey);
+      const reach = prey.kind === 'gleaner' ? 1.3 : 1.15;
+      if (h.lunge > 0) {
+        h.lunge -= dt;
+        moveCircle(this.map, h, h.vx * dt, h.vy * dt, 0.45);
+        if (d < reach) { h.lunge = 0; this.bite(h, prey, 1.3); }
+        return;
+      }
+      if (d < reach) { this.bite(h, prey, 1); sp = 0.6; }
+      const direct = walksTo(this.map, h, prey);
+      const way = direct ? { x: (prey.x - h.x) / (d || 1), y: (prey.y - h.y) / (d || 1) } : this.flowMarines.dir(h.x, h.y);
+      if (way) { wx = way.x; wy = way.y; }
+      if (direct && d > 2 && d < 4.3 && h.lungeCool <= 0) {
+        h.lungeCool = this.rng.range(2.2, 4.5);
+        h.lunge = 0.36;
+        h.vx = wx * 11.5; h.vy = wy * 11.5;
+        h.a = Math.atan2(wy, wx);
+        this.emit('lunge', { x: h.x, y: h.y });
+        return;
+      }
+    } else if (h.aware) {
+      const way = this.flowMarines.dir(h.x, h.y);
+      if (way) { wx = way.x; wy = way.y; }
+    } else {
+      h.wander -= dt;
+      if (h.wander <= 0) { h.wander = this.rng.range(1.5, 4); const p = this.openNear(h.homeX, h.homeY, 3.5); h.goal = this.rng() < 0.6 ? p : null; }
+      if (h.goal) {
+        const d = dist(h, h.goal);
+        if (d < 0.4) h.goal = null; else { wx = (h.goal.x - h.x) / d; wy = (h.goal.y - h.y) / d; }
+      }
+      sp = 1.1;
+    }
+    const k = Math.min(1, dt * 9);
+    h.vx += (wx * sp + h.px * 7 - h.vx) * k;
+    h.vy += (wy * sp + h.py * 7 - h.vy) * k;
+    moveCircle(this.map, h, h.vx * dt, h.vy * dt, 0.45);
+    const v = Math.hypot(h.vx, h.vy);
+    h.step += v * dt;
+    if (wx || wy) h.a += turnTo(h.a, Math.atan2(wy, wx)) * Math.min(1, dt * 10);
+  }
+
+  // An awake harrow that is getting nowhere digs down and comes up closer.
+  tunnel(h) {
+    if (!h.aware || h.lure || h.flee || (h.prey && dist(h, h.prey) < 3)) { h.lost = 0; h.ox = h.x; h.oy = h.y; return false; }
+    const far = !h.prey && Math.hypot(h.x - this.leader.x, h.y - this.leader.y) > 34;
+    if (Math.hypot(h.x - (h.ox ?? 0), h.y - (h.oy ?? 0)) > 2.5) { h.ox = h.x; h.oy = h.y; h.lost = far ? (h.lost ?? 0) + 0.2 : 0; } else h.lost = (h.lost ?? 0) + 0.23;
+    if (h.lost < 5) return false;
+    const p = this.nearSquad(9, 14);
+    if (!p) { h.lost = 3; return false; }
+    this.emit('dive', { x: h.x, y: h.y });
+    h.x = h.ox = p.x; h.y = h.oy = p.y;
+    h.vx = h.vy = h.lost = 0;
+    h.rise = 0.75;
+    this.emit('erupt', { x: h.x, y: h.y });
+    return true;
+  }
+
+  // Open ground at a distance from the leader that can be walked from.
+  nearSquad(min, max) {
+    const l = this.leader;
+    for (let i = 0; i < 24; i++) {
+      const a = this.rng() * TAU, d = this.rng.range(min, max);
+      const x = l.x + Math.cos(a) * d, y = l.y + Math.sin(a) * d;
+      if (this.map.free(x, y, 0.6) && this.flowMarines.distance(x, y) < max * 2.5) return { x, y };
+    }
+    return null;
+  }
+
+  thinkHarrow(h) {
+    // Light first: that is what they were bred for.
+    h.lure = null;
+    let near = null, nd = Infinity;
+    for (const m of this.marines) {
+      if (m.state !== 'up') continue;
+      const d = dist(m, h);
+      if (d < nd) { nd = d; near = m; }
+    }
+    if (h.flee) return;
+    if (nd > 2.4) for (const f of this.flares) if (f.down && dist(f, h) < 24) { h.lure = f; h.aware = true; }
+    if (!h.aware && near) {
+      const seen = this.lampsOn ? 15 : 6;
+      if (nd < 2.5 || (nd < seen && sees(this.map, h, near))) {
+        h.aware = true;
+        this.emit('alert', { x: h.x, y: h.y });
+        for (const o of this.harrows) if (!o.aware && dist(o, h) < 7) o.aware = true;
+      }
+    }
+    h.prey = h.aware && nd < 18 ? near : null;
+    for (const g of this.gleaners) {
+      const d = dist(g, h);
+      if (d < 4.5 && d < nd && g.show > 0.3) { h.prey = g; nd = d; h.aware = true; }
+    }
+  }
+
+  bite(h, prey, power) {
+    if (h.cool > 0) return;
+    h.cool = this.rng.range(0.7, 0.95);
+    if (prey.kind === 'gleaner') { prey.hp -= 6 * power; prey.show = 1; if (prey.hp <= 0) this.killGleaner(prey, null); } else this.hurtMarine(prey, 8.5 * power, h);
+  }
+
+  hurtHarrow(h, dmg, a, by) {
+    if (h.hp <= 0) return;
+    h.hp -= dmg;
+    h.aware = true;
+    h.flee = null;
+    h.hit = 1;
+    h.vx += Math.cos(a) * 1.6; h.vy += Math.sin(a) * 1.6;
+    if (h.hp > 0) return;
+    this.emit('kill', { x: h.x, y: h.y, a: h.a, dir: a, size: h.size, cut: by?.kind === 'gleaner' });
+    if (by?.kind === 'marine') { this.stats.kills++; by.kills++; this.stats.parts++; }
+  }
+
+  // ---------------------------------------------------------------- gleaners
+  stepGleaner(g, dt) {
+    if (g.hp <= 0) return;
+    g.clock += dt;
+    g.cool -= dt;
+    g.swing = Math.max(0, g.swing - dt * 3);
+
+    // How visible is it? Lamps and flares strip the cloak.
+    let light = 0;
+    if (this.lampsOn) for (const m of this.marines) {
+      if (m.state !== 'up') continue;
+      const d = dist(m, g);
+      if (d < this.lampReach() * 0.85 && Math.abs(turnTo(m.a, Math.atan2(g.y - m.y, g.x - m.x))) < 0.4 && sees(this.map, m, g)) light = 1;
+    }
+    for (const f of this.flares) if (f.down && dist(f, g) < 7) light = 1;
+    for (const l of this.map.lamps) if (l.on && Math.hypot(l.x - g.x, l.y - g.y) < 6) light = Math.max(light, 0.8);
+    g.lit = light;
+    if (g.calm || this.truce) g.show += (0.75 - g.show) * Math.min(1, dt * 2);
+    else if (g.mode === 'windup') g.show = Math.min(1, g.show + dt * 5);
+    else if (g.mode === 'fade') g.show = Math.max(light > 0 ? 0.6 : 0.25, g.show - dt * 0.7);
+    else if (light > 0) g.show = Math.min(1, g.show + dt * 1.25 * light * (1 + this.up.lamp * 0.3));
+    else g.show = Math.max(0, g.show - dt * 0.9);
+    if (g.calm) return;
+
+    const t = (g.target = this.pickPrey(g));
+    let wx = 0, wy = 0, sp = 4.4;
+    if (g.mode === 'stalk' && t) {
+      const d = dist(g, t);
+      g.nerve -= dt;
+      const clear = walksTo(this.map, g, t);
+      const way = clear ? { x: (t.x - g.x) / (d || 1), y: (t.y - g.y) / (d || 1) }
+        : (t.kind === 'harrow' ? this.flowHarrows : this.flowMarines).dir(g.x, g.y) ?? { x: 0, y: 0 };
+      wx = way.x; wy = way.y;
+      if (t.kind === 'harrow') sp = 7;
+      else if (clear && d < 11 && g.nerve > 0) {
+        // Circle out of the lamp until its nerve runs out.
+        const facing = Math.abs(turnTo(t.a, Math.atan2(g.y - t.y, g.x - t.x)));
+        const pull = facing > 1.7 && light === 0 ? 1 : d > 6.5 ? 0.25 : -0.45;
+        const tx = -way.y * g.side, ty = way.x * g.side;
+        wx = way.x * pull + tx; wy = way.y * pull + ty;
+        const l = Math.hypot(wx, wy) || 1;
+        wx /= l; wy /= l;
+        if (light > 0) sp = 6.4;
+      } else if (d < 9) sp = 7.2;
+      if (d < 2.4 && g.cool <= 0) {
+        g.mode = 'windup';
+        g.clock = 0;
+        g.a = Math.atan2(t.y - g.y, t.x - g.x);
+        this.emit('windup', { x: g.x, y: g.y, on: t.kind });
+      }
+    } else if (g.mode === 'windup') {
+      sp = 0;
+      if (t && g.clock < 0.3) g.a += turnTo(g.a, Math.atan2(t.y - g.y, t.x - g.x)) * dt * 6;
+      if (g.clock >= (t?.kind === 'harrow' ? 0.25 : 0.46)) this.strike(g, t?.kind);
+    } else if (g.mode === 'fade') {
+      const away = t ? Math.atan2(g.y - t.y, g.x - t.x) + g.side * 0.6 : g.a;
+      wx = Math.cos(away); wy = Math.sin(away);
+      sp = 7.5;
+      if (g.clock > 1.5) { g.mode = 'stalk'; g.nerve = this.rng.range(2, 5); g.cool = this.rng.range(0.5, 1.6); g.show = Math.min(g.show, 0.35); this.emit('cloak', { x: g.x, y: g.y }); }
+    }
+    for (const o of this.gleaners) {
+      const d = dist(o, g);
+      if (o !== g && d < 2.5 && d > 0.01) { wx += (g.x - o.x) / d * 0.6; wy += (g.y - o.y) / d * 0.6; }
+    }
+    const k = Math.min(1, dt * 8), bx = g.x, by = g.y;
+    g.vx += (wx * sp - g.vx) * k;
+    g.vy += (wy * sp - g.vy) * k;
+    moveCircle(this.map, g, g.vx * dt, g.vy * dt, 0.45);
+    if (g.mode === 'stalk' && Math.hypot(g.x - bx, g.y - by) < sp * dt * 0.2 && this.rng() < 0.05) g.side *= -1;
+    g.step += Math.hypot(g.vx, g.vy) * dt;
+    if (g.mode !== 'windup' && (wx || wy)) g.a += turnTo(g.a, Math.atan2(g.vy, g.vx)) * Math.min(1, dt * 7);
+  }
+
+  pickPrey(g) {
+    let best = null, bs = Infinity;
+    for (const h of this.harrows) {
+      if (h.rise > 0) continue;
+      const d = dist(h, g) * (this.truce ? 1 : 1.15);
+      if (d < bs) { bs = d; best = h; }
+    }
+    if (!this.truce) for (const m of this.marines) {
+      if (m.state !== 'up') continue;
+      let d = dist(m, g);
+      for (const o of this.marines) if (o !== m && o.state === 'up' && dist(o, m) < 3.5) d += 1.2; // the lonely one
+      if (d < bs) { bs = d; best = m; }
+    }
+    return best;
+  }
+
+  strike(g, on) {
+    g.swing = 1;
+    this.emit('strike', { x: g.x, y: g.y, a: g.a });
+    for (const h of this.harrows) {
+      if (h.rise > 0 || dist(h, g) > 3.1) continue;
+      const a = Math.atan2(h.y - g.y, h.x - g.x);
+      if (Math.abs(turnTo(g.a, a)) < 1.5) this.hurtHarrow(h, 999, a, g);
+    }
+    if (!this.truce) for (const m of this.marines) {
+      if (m.state !== 'up' || dist(m, g) > 2.9) continue;
+      if (Math.abs(turnTo(g.a, Math.atan2(m.y - g.y, m.x - g.x))) < 1.05) this.hurtMarine(m, 64, g);
+    }
+    if (on === 'harrow') { g.mode = 'stalk'; g.cool = 0.3; g.clock = 0; } else this.fade(g);
+  }
+
+  fade(g) { g.mode = 'fade'; g.clock = 0; g.side = this.rng.sign(); }
+
+  hurtGleaner(g, dmg, by) {
+    if (g.hp <= 0) return;
+    g.hp -= dmg * (g.mode === 'fade' ? 0.5 : 1);
+    g.show = Math.max(g.show, 0.7);
+    this.emit('spark', { x: g.x, y: g.y });
+    if (g.hp <= 0) this.killGleaner(g, by);
+    else if (g.mode === 'stalk' && this.rng() < 0.16) this.fade(g);
+  }
+
+  killGleaner(g, by) {
+    g.hp = 0;
+    this.emit('gleanerDie', { x: g.x, y: g.y, a: g.a });
+    if (by) { this.stats.gleaners++; this.stats.parts += 15; }
+  }
+
+  // Everyone stops fighting everyone except the harrows.
+  makeTruce() {
+    this.truce = true;
+    for (const g of this.gleaners) { g.calm = false; g.mode = 'stalk'; g.clock = 0; }
+    this.emit('truce');
+  }
+}
