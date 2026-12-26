@@ -17,6 +17,8 @@ export const PACE = {
 };
 const HOP = { flight: 0.34, rest: [0.11, 0.21] }; // seconds in the air, seconds between
 const BODY = 0.26; // harrow radius
+const PATIENCE = 60; // damage a gleaner forgives before it fights back
+const GRUDGE = 10; // seconds it stays angry after the last attack
 const PACK = 1.65; // small animals, so more of them
 
 export const DIFFICULTY = {
@@ -217,6 +219,7 @@ export class Sim {
     const g = {
       kind: 'gleaner', id: this.nextId++, x, y, a: 0, vx: 0, vy: 0, hp: max, max, mode: 'stalk', clock: 0,
       show: 0, lit: 0, nerve: this.rng.range(3, 7), side: this.rng.sign(), step: 0, target: null, cool: o.wait ?? 1.5, calm: !!o.calm, swing: 0,
+      sore: 0, angry: 0, warned: 0, pain: 0,
     };
     this.gleaners.push(g);
     return g;
@@ -458,7 +461,7 @@ export class Sim {
       if (d < bs && d < reach && sees(this.map, m, e)) { bs = d; best = e; }
     };
     for (const h of this.harrows) if (h.rise < 0.3) consider(h, h.aware ? 0 : 3);
-    if (!this.truce) for (const g of this.gleaners) if (g.show > 0.55 && !g.calm) consider(g, -3);
+    if (!this.truce) for (const g of this.gleaners) if (g.angry > 0 && g.show > 0.55 && !g.calm) consider(g, -3);
     return best;
   }
 
@@ -483,7 +486,8 @@ export class Sim {
       if (Math.abs(ex * dy - ey * dx) < r) { reach = along; hit = e; }
     };
     for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.45);
-    if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm) test(g, 0.55);
+    // The squad never hits one that is not a threat. The player can.
+    if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm && (m === this.leader || g.angry > 0)) test(g, 0.55);
     const x1 = m.x + dx * reach, y1 = m.y + dy * reach;
     const mine = m === this.leader;
     if (mine) { this.stats.shots++; if (hit) this.stats.hits++; }
@@ -491,7 +495,7 @@ export class Sim {
     if (m.ammo % 3 === 0) this.noise(m.x, m.y, 17);
     const dmg = 11 * (1 + this.up.rifle * 0.15) * power;
     if (hit?.kind === 'harrow') this.hurtHarrow(hit, dmg, a, m);
-    else if (hit) this.hurtGleaner(hit, dmg, m);
+    else if (hit) this.hurtGleaner(hit, dmg, m, mine ? dmg : 0);
     if (m.ammo <= 0) this.startReload(m);
   }
 
@@ -508,7 +512,7 @@ export class Sim {
       this.hurtHarrow(h, 9, a, m);
     }
     if (!this.truce) for (const g of this.gleaners)
-      if (dist(g, m) < 3 && g.mode === 'windup') { this.hurtGleaner(g, 25, m); this.fade(g); }
+      if (g.angry > 0 && dist(g, m) < 3 && g.mode === 'windup') { this.hurtGleaner(g, 25, m); this.fade(g); }
   }
 
   throwThing(m, input, kind) {
@@ -556,7 +560,7 @@ export class Sim {
     }
     if (!this.truce) for (const g of this.gleaners) {
       const d = dist(g, { x, y });
-      if (d < r + 0.5 && !g.calm) this.hurtGleaner(g, dmg * 0.75 * (1.1 - d / r * 0.6), this.leader);
+      if (d < r + 0.5 && !g.calm) this.hurtGleaner(g, dmg * 0.75 * (1.1 - d / r * 0.6), this.leader, PATIENCE * 0.7);
     }
     for (const b of this.burrows) if (b.alive && Math.hypot(b.x - x, b.y - y) < r) { b.hp -= dmg * 1.25; if (b.hp <= 0) this.collapse(b); }
   }
@@ -887,11 +891,21 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- gleaners
+  // They came for the harrows. They pay the squad no mind, beyond watching it,
+  // unless the player keeps shooting at them.
   stepGleaner(g, dt) {
     if (g.hp <= 0) return;
     g.clock += dt;
     g.cool -= dt;
     g.swing = Math.max(0, g.swing - dt * 3);
+    g.sore = Math.max(0, g.sore - dt * 10);
+    g.warned = Math.max(0, g.warned - dt);
+    if (g.angry > 0 && (g.angry -= dt) <= 0) {
+      g.angry = g.sore = 0;
+      this.fade(g);
+      if (!this.gleaners.some((o) => o.angry > 0)) this.emit('calmed', { x: g.x, y: g.y });
+    }
+    const angry = g.angry > 0;
 
     // How visible is it? Lamps and flares strip the cloak.
     let light = 0;
@@ -904,15 +918,24 @@ export class Sim {
     for (const l of this.map.lamps) if (l.on && Math.hypot(l.x - g.x, l.y - g.y) < 6) light = Math.max(light, 0.8);
     g.lit = light;
     if (g.calm || this.truce) g.show += (0.75 - g.show) * Math.min(1, dt * 2);
-    else if (g.mode === 'windup') g.show = Math.min(1, g.show + dt * 5);
+    else if (g.mode === 'windup' || g.warned > 0) g.show = Math.min(1, g.show + dt * 5);
     else if (g.mode === 'fade') g.show = Math.max(light > 0 ? 0.6 : 0.25, g.show - dt * 0.7);
     else if (light > 0) g.show = Math.min(1, g.show + dt * 1.25 * light * (1 + this.up.lamp * 0.3));
     else g.show = Math.max(0, g.show - dt * 0.9);
     if (g.calm) return;
 
     const t = (g.target = this.pickPrey(g));
-    let wx = 0, wy = 0, sp = PACE.stalk;
-    if (g.mode === 'stalk' && t) {
+    let wx = 0, wy = 0, sp = PACE.stalk, face = null;
+    if (g.mode === 'windup') {
+      sp = 0;
+      if (t && g.clock < 0.3) g.a += turnTo(g.a, Math.atan2(t.y - g.y, t.x - g.x)) * dt * 6;
+      if (g.clock >= (t?.kind === 'harrow' ? 0.25 : 0.46)) this.strike(g, t?.kind);
+    } else if (g.mode === 'fade') {
+      const from = t ?? this.leader, away = Math.atan2(g.y - from.y, g.x - from.x) + g.side * 0.6;
+      wx = Math.cos(away); wy = Math.sin(away);
+      sp = PACE.fade;
+      if (g.clock > 1.5) { g.mode = 'stalk'; g.nerve = this.rng.range(0.4, 1.8); g.cool = this.rng.range(0.3, 0.9); g.show = Math.min(g.show, 0.35); this.emit('cloak', { x: g.x, y: g.y }); }
+    } else if (t) {
       const d = dist(g, t);
       g.nerve -= dt;
       const clear = walksTo(this.map, g, t);
@@ -930,25 +953,28 @@ export class Sim {
         wx /= l; wy /= l;
         if (light > 0) sp = PACE.evade;
       } else if (d < 9) sp = PACE.close;
-      if (d < 2.4 && g.cool <= 0) {
-        g.mode = 'windup';
-        g.clock = 0;
-        g.a = Math.atan2(t.y - g.y, t.x - g.x);
-        this.emit('windup', { x: g.x, y: g.y, on: t.kind });
+      if (d < 2.4) {
+        if (t.kind === 'harrow') sp = 1; // plant itself and cut
+        if (g.cool <= 0) {
+          g.mode = 'windup';
+          g.clock = 0;
+          g.a = Math.atan2(t.y - g.y, t.x - g.x);
+          this.emit('windup', { x: g.x, y: g.y, on: t.kind });
+        }
       }
-    } else if (g.mode === 'windup') {
-      sp = 0;
-      if (t && g.clock < 0.3) g.a += turnTo(g.a, Math.atan2(t.y - g.y, t.x - g.x)) * dt * 6;
-      if (g.clock >= (t?.kind === 'harrow' ? 0.25 : 0.46)) this.strike(g, t?.kind);
-    } else if (g.mode === 'fade') {
-      const away = t ? Math.atan2(g.y - t.y, g.x - t.x) + g.side * 0.6 : g.a;
-      wx = Math.cos(away); wy = Math.sin(away);
-      sp = PACE.fade;
-      if (g.clock > 1.5) { g.mode = 'stalk'; g.nerve = this.rng.range(2, 5); g.cool = this.rng.range(0.5, 1.6); g.show = Math.min(g.show, 0.35); this.emit('cloak', { x: g.x, y: g.y }); }
+    } else {
+      // Nothing to cut: keep the squad in sight, and keep out of its way.
+      const l = this.leader, d = dist(g, l);
+      if (d > 11) { const way = walksTo(this.map, g, l) ? { x: (l.x - g.x) / d, y: (l.y - g.y) / d } : this.flowMarines.dir(g.x, g.y); if (way) { wx = way.x; wy = way.y; } } else if (d < 5) { wx = (g.x - l.x) / (d || 1); wy = (g.y - l.y) / (d || 1); face = l; } else face = l;
     }
     for (const o of this.gleaners) {
       const d = dist(o, g);
       if (o !== g && d < 2.5 && d > 0.01) { wx += (g.x - o.x) / d * 0.6; wy += (g.y - o.y) / d * 0.6; }
+    }
+    // Step round marines rather than through them.
+    if (!angry) for (const m of this.marines) {
+      const d = dist(m, g);
+      if (d < 1.8 && d > 0.01) { wx += (g.x - m.x) / d; wy += (g.y - m.y) / d; }
     }
     const k = Math.min(1, dt * 8), bx = g.x, by = g.y;
     g.vx += (wx * sp - g.vx) * k;
@@ -956,17 +982,20 @@ export class Sim {
     moveCircle(this.map, g, g.vx * dt, g.vy * dt, 0.45);
     if (g.mode === 'stalk' && Math.hypot(g.x - bx, g.y - by) < sp * dt * 0.2 && this.rng() < 0.05) g.side *= -1;
     g.step += Math.hypot(g.vx, g.vy) * dt;
-    if (g.mode !== 'windup' && (wx || wy)) g.a += turnTo(g.a, Math.atan2(g.vy, g.vx)) * Math.min(1, dt * 7);
+    if (face || g.warned > 0) { const l = face ?? this.leader; g.a += turnTo(g.a, Math.atan2(l.y - g.y, l.x - g.x)) * Math.min(1, dt * 5); }
+    else if (g.mode !== 'windup' && (wx || wy)) g.a += turnTo(g.a, Math.atan2(g.vy, g.vx)) * Math.min(1, dt * 7);
   }
 
+  // Harrows near the squad, always. Marines, only for an angry gleaner.
   pickPrey(g) {
     let best = null, bs = Infinity;
+    const angry = g.angry > 0 && !this.truce, l = this.leader;
     for (const h of this.harrows) {
-      if (h.rise > 0) continue;
-      const d = dist(h, g) * (this.truce ? 1 : 1.15);
+      if (h.rise > 0 || (!this.truce && dist(h, l) > 24)) continue;
+      const d = dist(h, g) * (angry ? 1.8 : 1);
       if (d < bs) { bs = d; best = h; }
     }
-    if (!this.truce) for (const m of this.marines) {
+    if (angry) for (const m of this.marines) {
       if (m.state !== 'up') continue;
       let d = dist(m, g);
       for (const o of this.marines) if (o !== m && o.state === 'up' && dist(o, m) < 3.5) d += 1.2; // the lonely one
@@ -983,34 +1012,59 @@ export class Sim {
       const a = Math.atan2(h.y - g.y, h.x - g.x);
       if (Math.abs(turnTo(g.a, a)) < 1.5) this.hurtHarrow(h, 999, a, g);
     }
-    if (!this.truce) for (const m of this.marines) {
+    if (g.angry > 0 && !this.truce) for (const m of this.marines) {
       if (m.state !== 'up' || dist(m, g) > 2.9) continue;
       if (Math.abs(turnTo(g.a, Math.atan2(m.y - g.y, m.x - g.x))) < 1.05) this.hurtMarine(m, 64, g);
     }
-    if (on === 'harrow') { g.mode = 'stalk'; g.cool = 0.3; g.clock = 0; } else this.fade(g);
+    if (on === 'marine') this.fade(g); else { g.mode = 'stalk'; g.cool = this.truce ? 0.35 : 1; g.clock = 0; }
   }
 
-  fade(g) { g.mode = 'fade'; g.clock = 0; g.side = this.rng.sign(); }
+  fade(g) { g.mode = 'fade'; g.clock = g.pain = 0; g.side = this.rng.sign(); }
 
-  hurtGleaner(g, dmg, by) {
+  // `blame` is how much of this the player did on purpose, as far as it can
+  // tell. A stray round gets a warning. More than that and it fights back,
+  // with every other gleaner in earshot, until it has been left alone a while.
+  hurtGleaner(g, dmg, by, blame = 0) {
     if (g.hp <= 0) return;
-    g.hp -= dmg * (g.mode === 'fade' ? 0.5 : 1);
+    // Shots that catch it while it is in among harrows were meant for them.
+    // It knows that, and its shell sheds most of it.
+    if (g.angry <= 0 && this.harrows.some((h) => h.hp > 0 && dist(h, g) < 4.5)) { dmg *= 0.3; blame *= 0.12; }
+    dmg *= g.mode === 'fade' ? 0.3 : 1;
+    g.hp -= dmg;
+    g.pain += dmg;
     g.show = Math.max(g.show, 0.7);
     this.emit('spark', { x: g.x, y: g.y });
+    if (blame > 0) {
+      g.sore += blame;
+      if (g.angry > 0) g.angry = GRUDGE;
+      else if (g.sore >= PATIENCE || g.hp <= 0) this.provoke(g);
+      else if (g.warned <= 0) { g.warned = 1.6; this.emit('warn', { x: g.x, y: g.y }); }
+    }
     if (g.hp <= 0) this.killGleaner(g, by);
-    else if (g.mode === 'stalk' && this.rng() < 0.16) this.fade(g);
+    else if (g.angry > 0 && g.mode === 'stalk' && g.pain > g.max * 0.4) this.fade(g); // hurt badly: break off, come back
+  }
+
+  provoke(g) {
+    const first = !this.gleaners.some((o) => o.angry > 0);
+    this.feud = true; // the script asks whether the player started one
+    for (const o of this.gleaners) if (!o.calm && o.hp > 0 && dist(o, g) < 20) {
+      if (o.angry <= 0) { o.mode = 'stalk'; o.nerve = this.rng.range(0.8, 2.5); o.cool = Math.max(o.cool, 0.6); }
+      o.angry = GRUDGE;
+    }
+    if (first) this.emit('provoked', { x: g.x, y: g.y });
   }
 
   killGleaner(g, by) {
     g.hp = 0;
     this.emit('gleanerDie', { x: g.x, y: g.y, a: g.a });
-    if (by) { this.stats.gleaners++; this.stats.parts += 15; }
+    if (by) this.stats.gleaners++; // and no salvage for it
   }
 
-  // Everyone stops fighting everyone except the harrows.
+  // They stand with the squad from here on. Nothing either side does counts
+  // as an attack any more.
   makeTruce() {
     this.truce = true;
-    for (const g of this.gleaners) { g.calm = false; g.mode = 'stalk'; g.clock = 0; }
+    for (const g of this.gleaners) { g.calm = false; g.angry = 0; g.mode = 'stalk'; g.clock = 0; }
     this.emit('truce');
   }
 }

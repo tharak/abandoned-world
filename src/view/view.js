@@ -154,8 +154,10 @@ export class View {
       case 'gleanerDie':
         fx.sparks(e.x, 1.8, e.y, 60, PEARL, 9, 1, 0.17);
         fx.ring(e.x, e.y, 4, '#d9b8ff', 0.7);
-        fx.splat(e.x, e.y, 2.6, '#8f7aa8');
-        for (let i = 0; i < 5; i++) fx.splat(e.x + (Math.random() - 0.5) * 2.4, e.y + (Math.random() - 0.5) * 2.4, 0.8, '#c9b8dd');
+        fx.sparks(e.x, 1.4, e.y, 30, [1.6, 1.1, 0.6], 7, 0.8, 0.14);
+        fx.puff(e.x, 1.4, e.y, 10, [0.2, 0.17, 0.24], { speed: 2.5, s0: 0.6, s1: 2.6, a: 0.5, life: 1.6, rise: 1.8 });
+        fx.splat(e.x, e.y, 2.4, '#1c1824');
+        for (let i = 0; i < 6; i++) fx.splat(e.x + (Math.random() - 0.5) * 2.6, e.y + (Math.random() - 0.5) * 2.6, 0.7, i % 2 ? '#8c8399' : '#3d3949');
         engine.shake = 1;
         break;
       case 'pickup': fx.ring(e.x, e.y, 1.6, '#9dffc4', 0.4); break;
@@ -176,7 +178,7 @@ export class View {
     for (const g of sim.gleaners) if (!this.gleaners.has(g)) { const v = new GleanerView(); this.gleaners.set(g, v); this.scene.add(v.group); }
     let near = 0;
     for (const [g, v] of this.gleaners) {
-      if (!sim.gleaners.includes(g)) { this.scene.remove(v.group); this.gleaners.delete(g); continue; }
+      if (!sim.gleaners.includes(g)) { this.scene.remove(v.group); v.dispose(); this.gleaners.delete(g); continue; }
       v.update(dt, g, t);
       if (!sim.truce) near = Math.max(near, 1 - Math.hypot(g.x - lead.x, g.y - lead.y) / 15);
     }
@@ -244,7 +246,7 @@ export class View {
     this.white = Math.max(0, (this.white ?? 0) - dt * 0.9);
     const u = engine.grade.uniforms;
     u.hurt.value = Math.min(1, this.hurt + (lead.hp < 30 && lead.state === 'up' ? 0.25 + Math.sin(t * 6) * 0.1 : 0));
-    u.near.value = this.near;
+    u.near.value = this.near * (sim.gleaners.some((g) => g.angry > 0) ? 1 : 0.3); // the edge glows properly only in danger
     engine.renderer.toneMappingExposure = (this.bright ?? 1) * (1.15 + this.white * 3);
     engine.render();
   }

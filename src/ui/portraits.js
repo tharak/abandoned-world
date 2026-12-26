@@ -23,7 +23,9 @@ const OTHERS = {
   sorley: wrap(`<path d="M6 64q2-14 17-17h18q15 3 17 17z" fill="#6f7a4f"/><path d="M25 47h14l-3 17h-8z" fill="#e8dcc6"/><path d="M27 40h10v10H27z" fill="#b98a72"/>
     <path d="M16 40q-3-29 16-29t16 29q-2 6-5 6l1-18q-12 1-17-7-4 7-7 7l1 18q-3 0-5-6z" fill="#8f8b88"/><path d="M22 27q8-1 10-6 4 6 11 6v5q0 12-11 12T22 32z" fill="#ddb298"/>
     <circle cx="27" cy="31" r="4" fill="none" stroke="#33262a" stroke-width="1.600"/><circle cx="37.500" cy="31" r="4" fill="none" stroke="#33262a" stroke-width="1.600"/><path d="M29 39.500q3 1.500 6 0" stroke="#8a4c40" stroke-width="1.500" fill="none"/>`, '#3d4530'),
-  gleaner: wrap(`<path d="M32 3l7 23-3 38h-8l-3-38z" fill="#cdb7e6"/><path d="M32 3l7 23-3 38h-4z" fill="#8f74b3"/><ellipse cx="32" cy="31" rx="23" ry="6.500" fill="none" stroke="#f0dcff" stroke-width="1.800" transform="rotate(-14 32 31)"/><path d="M32 16v20" stroke="#fff" stroke-width="1.600"/>`, '#2a1f38'),
+  gleaner: wrap(`<path d="M6 64V44l8-8h36l8 8v20z" fill="#3d3949"/><path d="M12 64V48l6-6h28l6 6v16z" fill="#8c8399"/><ellipse cx="32" cy="31" rx="21" ry="25" fill="#5b4680"/><ellipse cx="32" cy="31" rx="21" ry="25" fill="none" stroke="#94733f" stroke-width="2.500"/>
+    <path d="M22 26q-1-14 10-14t10 14q0 5-4 9l-2 9q-4 5-8 0l-2-9q-4-4-4-9z" fill="#8b7f86"/><path d="M32 12q11 0 10 14 0 5-4 9l-2 9q-2 2.500-4 2.500z" fill="#6b6069"/><path d="M27 17h10M26.500 20h11" stroke="#5a5059" stroke-width="1"/><ellipse cx="28" cy="29" rx="2.800" ry="2.200" fill="#1c1824"/><ellipse cx="36" cy="29" rx="2.800" ry="2.200" fill="#1c1824"/><circle cx="28.300" cy="29" r="1" fill="#e3c8ff"/><circle cx="36.300" cy="29" r="1" fill="#e3c8ff"/><path d="M29.500 41h5" stroke="#4a4049" stroke-width="1.300"/>
+    <path d="M22 24Q10 20 12 8M42 24q12-4 10-16" stroke="#86606b" stroke-width="2.500" fill="none"/><path d="M20 15q5-7 11-8" stroke="#fff" stroke-width="2" fill="none" opacity=".7"/><path d="M8 52h6M50 52h6M27 58h10" stroke="#c79bff" stroke-width="2.500"/>`, '#2a1f38'),
 };
 
 export const portrait = (id) => (FACES[id] ? marine(FACES[id]) : OTHERS[id] ?? wrap(''));

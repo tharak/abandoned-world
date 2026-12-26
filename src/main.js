@@ -122,7 +122,10 @@ function drain() {
     if (e.type === 'radio') { hud.say(e.who, e.text); continue; }
     sound.on(e, sim.leader);
     if (e.type === 'stage' && sim.stageTime < 0.1) { save.at = { mission: index, stage: e.index }; store(save); if (e.index) hud.shout(e.goal); }
-    if (e.type === 'truce') hud.shout('Hold fire on gleaners');
+    if (e.type === 'warn') hud.shout('Hold fire. It is not after you');
+    if (e.type === 'provoked') hud.shout('They are fighting back. Stop shooting them');
+    if (e.type === 'calmed') hud.shout('They have let it go');
+    if (e.type === 'truce') hud.shout('The gleaners stand with you');
     if (e.type === 'out') hud.say('wren', `${sim.marines[e.index].who.name} is out. Medevac has the beacon. Keep moving.`);
   }
   sim.events.length = 0;

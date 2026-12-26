@@ -53,15 +53,58 @@ test('a gleaner is hidden in the dark and shown by a lamp', () => {
   }
 });
 
-test('gleaners kill harrows, and stop hurting marines after the truce', () => {
+const cuts = (sim) => sim.events.filter((e) => e.type === 'bite' && e.by === 'gleaner').length;
+const shoot = (sim, g, seconds) => { for (let t = 0; t < seconds; t += TICK) sim.step(TICK, { ...blankInput(), fire: true, aim: { x: g.x, y: g.y } }); };
+
+test('gleaners kill harrows and never touch a squad that leaves them alone', () => {
   const sim = new Sim(field());
-  sim.addGleaner(24, 20, { wait: 0 });
-  sim.makeTruce();
-  sim.pack(30, 20, 6, { exact: true });
-  run(sim, 12);
+  sim.addGleaner(18, 20, { wait: 0 });
+  sim.pack(24, 20, 6, { exact: true });
+  run(sim, 25);
   assert.equal(sim.harrows.length, 0);
   assert.ok(sim.events.some((e) => e.type === 'kill' && e.cut));
-  assert.ok(!sim.events.some((e) => e.type === 'bite' && e.by === 'gleaner'));
+  assert.equal(cuts(sim), 0);
+  assert.ok(!sim.events.some((e) => e.type === 'provoked' || e.type === 'warn'), 'the squad shot at it');
+});
+
+test('a stray round earns a warning, not a fight', () => {
+  const sim = new Sim(field()), g = sim.addGleaner(22, 20, { wait: 0 });
+  sim.hurtGleaner(g, 11, sim.leader, 11);
+  run(sim, 12);
+  assert.ok(sim.events.some((e) => e.type === 'warn'));
+  assert.ok(!sim.events.some((e) => e.type === 'provoked'));
+  assert.equal(cuts(sim), 0);
+});
+
+test('hitting a gleaner while shooting the harrows around it is no attack', () => {
+  const sim = new Sim(field()), g = sim.addGleaner(22, 20, { wait: 99 });
+  const h = still(sim.addHarrow(23.5, 20));
+  for (let i = 0; i < 14; i++) { h.hp = 34; sim.hurtGleaner(g, 11, sim.leader, 11); }
+  assert.ok(g.angry <= 0);
+  sim.harrows.length = 0;
+  for (let i = 0; i < 6; i++) sim.hurtGleaner(g, 11, sim.leader, 11);
+  assert.ok(g.angry > 0, 'aimed fire with no harrow near is an attack');
+});
+
+test('attacked, gleaners fight back together, then let it go', () => {
+  let bled = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    const sim = new Sim(field(), { seed }), g = sim.addGleaner(22, 20, { wait: 0 }), friend = sim.addGleaner(26, 24, { wait: 0 });
+    shoot(sim, g, 1);
+    assert.ok(sim.feud && friend.angry > 0, 'its friend did nothing');
+    run(sim, 12);
+    if (cuts(sim)) bled++;
+  }
+  assert.ok(bled >= 6, `only ${bled} of 8 squads were cut`);
+
+  // Left alone, they stop.
+  const sim = new Sim(field()), g = sim.addGleaner(30, 20, { wait: 0 });
+  sim.provoke(g);
+  for (let t = 0; t < 14; t += TICK) { sim.step(TICK, blankInput()); for (const m of sim.marines) { m.hp = m.max; m.cool = 1; } }
+  assert.ok(sim.events.some((e) => e.type === 'calmed'));
+  sim.events.length = 0;
+  run(sim, 10);
+  assert.equal(cuts(sim), 0, 'still angry');
 });
 
 test('a downed marine can be revived, control passes on, and losing everyone ends it', () => {
@@ -118,13 +161,13 @@ test('the same seed plays the same game', () => {
 });
 
 test('menus name nothing the player has not met yet', () => {
-  const names = /harrow|gleaner|hunting/i, before = known({ open: 0, at: null });
+  const names = /harrow|gleaner|in here with you/i, before = known({ open: 0, at: null });
   assert.deepEqual(before, { harrows: false, stalker: false, gleaners: false });
   for (const u of UPGRADES) assert.doesNotMatch(blurb(u, before), names);
   // Harrows are named by the last message of mission 1, gleaners by the log of mission 4.
   for (const st of MISSIONS[0].stages) assert.doesNotMatch(st.goal, names);
   for (const m of MISSIONS.slice(0, 4)) for (const st of m.stages) assert.doesNotMatch(st.goal, /gleaner/i);
-  for (const goal of listed(MISSIONS[3])) assert.doesNotMatch(goal, /hunting|gleaner/i);
+  for (const goal of listed(MISSIONS[3])) assert.doesNotMatch(goal, /in here with you|gleaner/i);
 
   assert.deepEqual(known({ open: 1, at: { mission: 1, stage: 0 } }), { harrows: true, stalker: false, gleaners: false });
   assert.deepEqual(known({ open: 3, at: { mission: 3, stage: 0 } }), { harrows: true, stalker: false, gleaners: false });

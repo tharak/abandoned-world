@@ -114,8 +114,8 @@ const tips = (k) => [
   k.harrows
     ? ['Harrows follow light', 'With lamps on they spot you from across a field. With lamps off you can walk to within a few metres. A flare pulls every harrow nearby, so throw one, then throw a grenade after it.']
     : ['Light works both ways', 'With lamps on you see further, and you can be seen from across a field. With lamps off you can get much closer to whatever is out there. A thrown flare draws attention away from you.'],
-  k.gleaners && ['Gleaners hide from it', 'They are almost invisible until a lamp or a flare finds them. When the radio hisses, one is close. Keep lamps on it, and step back or shove when the wire lights up.'],
-  k.stalker && !k.gleaners && ['Something hides from it', 'It is almost invisible until a lamp or a flare finds it. When the radio hisses, it is close. Keep lamps on it, and step back or shove when the wire lights up.'],
+  k.gleaners && ['Leave the gleaners alone', 'They hunt harrows, not you, and hide until a lamp or a flare finds them. A stray round earns a warning. Keep shooting and every gleaner nearby turns on you until you stop.'],
+  k.stalker && !k.gleaners && ['Something else is here', 'It is almost invisible until a lamp or a flare finds it. When the radio hisses, it is close. It has not touched anyone yet, so think before you shoot at it.'],
   ['Nobody is lost at once', 'A downed marine has 32 seconds. Hold Use beside them, or let the squad do it. If you go down you take over whoever is still standing.'],
 ].filter(Boolean).map(([head, text]) => `<div><h3>${head}</h3><p>${text}</p></div>`).join('');
 

@@ -300,74 +300,211 @@ export class HarrowsView {
 }
 
 // ---------------------------------------------------------------- gleaners
-// Tall and narrow, three stilts under a glass spindle, a loose hoop turning
-// round it and one long wire that does the cutting.
-const veil = () => new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
-  uniforms: { show: { value: 0 }, time: { value: 0 }, flash: { value: 0 }, lit: { value: 0 } },
-  vertexShader: `varying vec3 vN, vV, vP;
-    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }`,
-  fragmentShader: `uniform float show, time, flash, lit; varying vec3 vN, vV, vP;
+// A very old, very small person asleep in glass, and the tall machine that has
+// kept them alive since before there were marines. Three jointed legs, a caged
+// capsule fed by tubes, bellows that breathe for it, a ring of slow-turning
+// modules, and one arm that throws a cutting wire. Lights are violet at peace
+// and red when provoked.
+const SHELL = '#a9a2a6', SHELL_DARK = '#5f5a6b', METAL = '#2c2a35', STEEL = '#94733f', TUBE = '#6d4a50', FLESH = '#8b7f86';
+const LAMP = new THREE.Color(4, 4, 4); // brighter than any paint: the shader reads it as a light
+
+const hullShader = () => new THREE.ShaderMaterial({
+  transparent: true, vertexColors: true,
+  uniforms: { show: { value: 0 }, time: { value: 0 }, flash: { value: 0 }, lit: { value: 0 }, anger: { value: 0 }, base: { value: new THREE.Vector3() } },
+  vertexShader: `varying vec3 vN, vV, vP, vC;
+    void main(){ vC = color; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vN = mat3(modelMatrix) * normal; vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform float show, time, flash, lit, anger; uniform vec3 base; varying vec3 vN, vV, vP, vC;
+    float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+    float soft(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y), mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z); }
     void main(){
-      float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.7);
-      float band = 0.5 + 0.5 * sin(vP.y * 9.0 - time * 5.0 + sin(vP.x * 4.0) * 1.5);
-      vec3 pearl = mix(vec3(0.52, 0.42, 0.66), vec3(0.95, 0.86, 0.98), clamp(vN.y * 0.5 + 0.5, 0.0, 1.0));
-      vec3 sheen = mix(vec3(0.75, 0.45, 1.0), vec3(1.0, 0.78, 0.86), band);
-      vec3 col = mix(sheen * 0.9, pearl * (0.42 + lit * 0.5), show) + sheen * rim * (0.6 + show * 0.7) + flash * vec3(1.2);
-      float ghost = rim * (0.07 + 0.09 * band) + 0.012;
-      gl_FragColor = vec4(col, clamp(mix(ghost, 0.96, smoothstep(0.05, 0.9, show)) + flash * 0.5, 0.0, 1.0));
+      vec3 N = normalize(vN), V = normalize(vV), at = vP - base;
+      float rim = pow(1.0 - abs(dot(N, V)), 2.2);
+      vec3 light = mix(vec3(0.66, 0.42, 1.0), vec3(1.0, 0.16, 0.1), anger);
+      // The cloak drops cell by cell, from the feet up.
+      float order = h(floor(at * 12.0)) * 0.7 + clamp(at.y / 3.3, 0.0, 1.0) * 0.3, s = min(show / 0.7, 1.0) * 1.12 - 0.05;
+      float solid = smoothstep(order - 0.03, order + 0.03, s), edge = solid * (1.0 - smoothstep(order + 0.03, order + 0.16, s));
+      vec3 L = normalize(vec3(0.35, 0.9, 0.3));
+      float key = max(dot(N, L), 0.0), eye = max(dot(N, V), 0.0);
+      // Age: stains, and fine seams between plates.
+      float worn = 0.72 + 0.4 * soft(at * 5.0), seam = 1.0 - 0.3 * smoothstep(0.42, 0.5, abs(fract(at.y * 4.5) - 0.5));
+      vec3 c = vC * worn * seam * (vec3(0.13, 0.12, 0.21) + key * vec3(0.46, 0.42, 0.52) + lit * (0.15 + 0.85 * eye) * vec3(0.4, 0.35, 0.27));
+      c += pow(max(dot(reflect(-L, N), V), 0.0), 28.0) * 0.3 + light * rim * 0.22;
+      c = mix(c, light * (1.9 + 0.5 * sin(time * 2.0)), step(1.5, vC.r));
+      c += light * edge * 1.5 + flash * vec3(1.1, 1.0, 1.2);
+      float ghost = rim * (0.09 + 0.05 * sin(at.y * 14.0 - time * 5.0)) + 0.012;
+      gl_FragColor = vec4(mix(light * 0.9, c, solid), clamp(mix(ghost, 1.0, solid) + flash * 0.4, 0.0, 1.0));
     }`,
 });
 
+const glassShader = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { show: { value: 0 }, anger: { value: 0 }, pulse: { value: 0 } },
+  vertexShader: 'varying vec3 vN, vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = mat3(modelMatrix) * normal; vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+  fragmentShader: `uniform float show, anger, pulse; varying vec3 vN, vV;
+    void main(){ vec3 N = normalize(vN), V = normalize(vV); float rim = pow(1.0 - abs(dot(N, V)), 1.8);
+      vec3 light = mix(vec3(0.7, 0.5, 1.0), vec3(1.0, 0.25, 0.16), anger);
+      float shine = pow(max(dot(reflect(-normalize(vec3(0.35, 0.9, 0.3)), N), V), 0.0), 60.0);
+      gl_FragColor = vec4(light * (0.55 + pulse * 0.4) + rim * 0.5 + shine * 2.0, (0.035 + pulse * 0.04 + rim * 0.5 + shine) * smoothstep(0.35, 0.8, show)); }`,
+});
+
+// Shapes are built once and shared by every gleaner.
+const KNEE = [0.72, 0.36, 0], HIPS_UP = 1.62, CAP = [0.03, 2.32, 0];
+let shapes = null;
+function gleanerShapes() {
+  if (shapes) return shapes;
+  const hull = new Batch(), pilot = new Batch(), upper = new Batch(), lower = new Batch(), halo = new Batch(), arm = new Batch(), bellows = new Batch();
+  const tube = (b, r, color, ...pts) => b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 12, r, 6), color);
+  // Hips
+  hull.add(new THREE.CylinderGeometry(0.25, 0.15, 0.24, 6), METAL, 0, 1.6, 0);
+  hull.add(new THREE.CylinderGeometry(0.33, 0.29, 0.08, 6), SHELL, 0, 1.76, 0);
+  hull.add(new THREE.TorusGeometry(0.29, 0.016, 5, 24), LAMP, 0, 1.7, 0, Math.PI / 2);
+  // Cradle, cage and crown round the capsule
+  hull.add(new THREE.SphereGeometry(0.44, 16, 8, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.4), SHELL, CAP[0], CAP[1], 0, 0, 0, 0, [1, 1.12, 1]);
+  hull.add(new THREE.TorusGeometry(0.42, 0.035, 6, 22), STEEL, CAP[0], CAP[1] - 0.15, 0, Math.PI / 2);
+  for (const k of [0, 1, 2]) hull.add(new THREE.TorusGeometry(0.415, 0.016, 5, 18, Math.PI), k ? STEEL : SHELL_DARK, CAP[0], CAP[1] - 0.06, 0, 0, k * 1.047 + 0.52, 0, [1, 1.38, 1]);
+  hull.add(new THREE.CylinderGeometry(0.075, 0.13, 0.09, 8), METAL, CAP[0], CAP[1] + 0.52, 0);
+  hull.add(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 8), LAMP, CAP[0], CAP[1] + 0.575, 0);
+  for (const s of [-1, 1]) limb(hull, [CAP[0] - 0.05, CAP[1] + 0.52, s * 0.05], [CAP[0] - 0.32, CAP[1] + 0.86, s * 0.15], 0.014, 0.005, STEEL, 5);
+  // Life support on its back, and the tubes that run from it
+  hull.box(0.24, 0.64, 0.46, SHELL_DARK, -0.47, 1.9, 0, 0, 0, 0.1);
+  hull.box(0.1, 0.5, 0.36, METAL, -0.62, 1.96, 0, 0, 0, 0.1);
+  for (const k of [0, 1, 2, 3]) hull.box(0.03, 0.03, 0.3, k === 3 ? LAMP : STEEL, -0.685 + k * -0.012, 2.04 + k * 0.1, 0);
+  for (const s of [-1, 1]) {
+    tube(hull, 0.028, TUBE, [-0.45, 2.5, s * 0.12], [-0.42, 2.84, s * 0.14], [-0.16, 2.98, s * 0.09], [CAP[0], 2.86, s * 0.04]);
+    tube(hull, 0.022, METAL, [-0.5, 2.4, s * 0.2], [-0.3, 2.42, s * 0.5], [0.05, 2.2, s * 0.52], [0.2, 2.05, s * 0.36]);
+    hull.add(new THREE.SphereGeometry(0.095, 10, 8), METAL, 0.02, 1.96, s * 0.42);
+  }
+  // The other arm: small, folded, for fine work
+  limb(hull, [0.02, 1.96, -0.42], [0.3, 1.76, -0.6], 0.036, 0.028, SHELL_DARK);
+  limb(hull, [0.3, 1.76, -0.6], [0.58, 1.98, -0.46], 0.028, 0.02, STEEL);
+  for (const k of [-1, 0, 1]) limb(hull, [0.58, 1.98, -0.46], [0.72, 1.97 + (k ? -0.03 : 0.07), -0.43 + k * 0.06], 0.012, 0.003, METAL, 4);
+  // Who it is all for: withered, upright, long-skulled, wired in
+  const X = CAP[0];
+  egg(pilot, FLESH, X - 0.07, 2.6, 0, 0.2, 0.1, 0.1, -0.5); // skull swept back
+  egg(pilot, FLESH, X + 0.06, 2.53, 0, 0.075, 0.1, 0.07, 0.15); // narrow face
+  limb(pilot, [X, 2.47, 0], [X - 0.05, 2.34, 0], 0.028, 0.034, FLESH, 6);
+  limb(pilot, [X - 0.05, 2.36, 0], [X - 0.06, 2.06, 0], 0.1, 0.055, FLESH, 8);
+  for (const k of [0, 1, 2, 3]) pilot.add(new THREE.TorusGeometry(0.094 - k * 0.009, 0.008, 4, 14), METAL, X - 0.052, 2.32 - k * 0.055, 0, Math.PI / 2);
+  for (const s of [-1, 1]) {
+    egg(pilot, METAL, X + 0.115, 2.55, s * 0.036, 0.02, 0.018, 0.024);
+    pilot.add(new THREE.SphereGeometry(0.009, 6, 5), LAMP, X + 0.132, 2.55, s * 0.036);
+    // Long arms laid along the rests, long legs folded under
+    limb(pilot, [X - 0.05, 2.33, s * 0.1], [X - 0.02, 2.13, s * 0.2], 0.026, 0.017, FLESH, 6); limb(pilot, [X - 0.02, 2.13, s * 0.2], [X + 0.21, 2.11, s * 0.16], 0.017, 0.011, FLESH, 6);
+    for (const k of [-1, 0, 1]) limb(pilot, [X + 0.21, 2.11, s * 0.16], [X + 0.29, 2.08, s * 0.16 + k * 0.022], 0.007, 0.004, FLESH, 4);
+    limb(pilot, [X - 0.05, 2.06, s * 0.05], [X + 0.18, 2.03, s * 0.09], 0.03, 0.02, FLESH, 6);
+    tube(pilot, 0.011, TUBE, [X - 0.2, 2.68, s * 0.03], [X - 0.27, 2.74, s * 0.08], [X - 0.3, 2.6, s * 0.12]);
+    tube(pilot, 0.011, TUBE, [X - 0.12, 2.3, s * 0.05], [X - 0.22, 2.34, s * 0.1], [X - 0.32, 2.24, s * 0.09]);
+  }
+  // Legs: hip to knee is a braced strut with a piston, knee to foot a long shin.
+  for (const z of [-0.05, 0.05]) limb(upper, [0, 0, z], [KNEE[0], KNEE[1], z], 0.034, 0.028, STEEL);
+  upper.add(new THREE.BoxGeometry(0.56, 0.05, 0.17), SHELL, 0.4, 0.26, 0, 0, 0, 0.464);
+  limb(upper, [0.1, -0.06, 0], [0.44, 0.11, 0], 0.036, 0.036, METAL); limb(upper, [0.44, 0.11, 0], [0.7, 0.26, 0], 0.017, 0.017, SHELL_DARK);
+  lower.add(new THREE.CylinderGeometry(0.095, 0.095, 0.2, 12), METAL, 0, 0, 0, Math.PI / 2);
+  for (const z of [-0.105, 0.105]) lower.add(new THREE.CylinderGeometry(0.048, 0.048, 0.012, 10), LAMP, 0, 0, z, Math.PI / 2);
+  limb(lower, [0, 0, 0], [0.25, -1.86, 0], 0.04, 0.026, STEEL);
+  limb(lower, [0.035, -0.1, 0], [0.15, -1.05, 0], 0.088, 0.045, SHELL, 5);
+  limb(lower, [-0.05, -0.3, 0], [0.1, -1.0, 0], 0.024, 0.018, METAL);
+  lower.add(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8), LAMP, 0.157, -1.13, 0, 0, 0, 0.13);
+  lower.add(new THREE.SphereGeometry(0.055, 8, 6), METAL, 0.25, -1.86, 0);
+  for (const [x, z] of [[0.42, 0], [0.18, 0.14], [0.18, -0.14]]) limb(lower, [0.25, -1.86, 0], [x, -1.97, z], 0.03, 0.012, SHELL_DARK, 5);
+  // Ring of modules
+  halo.add(new THREE.TorusGeometry(0.72, 0.014, 5, 48), STEEL, 0, 0, 0, Math.PI / 2);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2, c = Math.cos(a) * 0.72, d = Math.sin(a) * 0.72;
+    halo.add(new THREE.BoxGeometry(0.09, 0.085, i % 2 ? 0.17 : 0.26), i % 2 ? SHELL_DARK : SHELL, c, 0, d, 0, -a);
+    halo.add(new THREE.BoxGeometry(0.02, 0.03, i % 2 ? 0.08 : 0.17), LAMP, Math.cos(a) * 0.773, 0, Math.sin(a) * 0.773, 0, -a);
+  }
+  // Cutting arm, along +x from the hips
+  limb(arm, [0, 0, 0], [0.42, 0.02, 0], 0.05, 0.042, METAL, 8);
+  arm.add(new THREE.BoxGeometry(0.4, 0.12, 0.13), SHELL, 0.52, 0.03, 0);
+  arm.add(new THREE.BoxGeometry(0.22, 0.02, 0.05), LAMP, 0.52, 0.098, 0);
+  for (const z of [-0.05, 0.05]) limb(arm, [0.7, 0.02, z], [0.98, 0.02, z * 0.7], 0.022, 0.008, STEEL, 5);
+  arm.add(new THREE.SphereGeometry(0.03, 8, 6), LAMP, 0.76, 0.02, 0);
+  // One lung, standing on its base
+  bellows.add(new THREE.CylinderGeometry(0.082, 0.082, 0.36, 10), STEEL, 0, 0.18, 0);
+  for (const k of [0, 1, 2, 3]) bellows.add(new THREE.TorusGeometry(0.084, 0.018, 5, 14), METAL, 0, 0.05 + k * 0.088, 0, Math.PI / 2);
+  shapes = Object.fromEntries(Object.entries({ hull, pilot, upper, lower, halo, arm, bellows }).map(([k, b]) => [k, b.geometry()]));
+  shapes.glass = new THREE.SphereGeometry(0.385, 20, 16).scale(1, 1.36, 1);
+  return shapes;
+}
+
 export class GleanerView {
   constructor() {
+    const geo = gleanerShapes();
     this.group = new THREE.Group();
-    this.mat = veil();
-    const add = (g, parent = this.group) => { const m = new THREE.Mesh(g, this.mat); m.renderOrder = 3; parent.add(m); return m; };
-    const body = new Batch();
-    body.add(new THREE.OctahedronGeometry(0.42, 1), '#fff', 0, 2.15, 0, 0, 0, 0.08, [0.62, 1.75, 0.62]);
-    body.add(new THREE.ConeGeometry(0.13, 0.75, 6), '#fff', 0.03, 3.02, 0, 0, 0, -0.12);
-    body.add(new THREE.CylinderGeometry(0.03, 0.05, 1.15, 5).translate(0, -0.57, 0).rotateZ(0.95), '#fff', 0.12, 2.4, -0.16);
-    this.body = add(body.geometry());
-    this.stilts = [0, 1, 2].map((i) => {
-      const a = (i / 3) * 6.283 + 0.5, b = new Batch();
-      b.add(new THREE.CylinderGeometry(0.035, 0.06, 1.05, 5).translate(0, 0.52, 0).rotateZ(-2.05), '#fff', 0, 0, 0);
-      b.add(new THREE.CylinderGeometry(0.055, 0.012, 1.35, 5).translate(0, -0.67, 0).rotateZ(0.12), '#fff', 0.9, -0.46, 0);
-      const pivot = new THREE.Group();
-      pivot.position.y = 1.82;
-      pivot.rotation.y = -a;
-      pivot.add(add(b.geometry(), pivot));
-      this.group.add(pivot);
-      return pivot;
+    this.mat = hullShader();
+    this.glass = glassShader();
+    this.solid = [];
+    const add = (g, parent, mat = this.mat) => { const m = new THREE.Mesh(g, mat); m.renderOrder = mat === this.mat ? 3 : 4; parent.add(m); if (mat === this.mat) this.solid.push(m); return m; };
+    this.body = new THREE.Group();
+    this.group.add(this.body);
+    add(geo.hull, this.body);
+    const pilot = add(geo.pilot, this.body);
+    add(geo.glass, this.body, this.glass).position.set(...CAP);
+    this.lungs = [-1, 1].map((s) => { const m = add(geo.bellows, this.body); m.position.set(-0.6, 2.42, s * 0.13); return m; });
+    this.halo = add(geo.halo, this.body);
+    this.inner = new Set([pilot, ...this.lungs]);
+    this.halo.position.set(CAP[0], 2.3, 0);
+    this.legs = [0, 1, 2].map((i) => {
+      const hip = new THREE.Group(), thigh = new THREE.Group();
+      hip.rotation.y = -((i / 3) * Math.PI * 2 + Math.PI / 3);
+      hip.position.y = HIPS_UP;
+      this.group.add(hip);
+      hip.add(thigh);
+      thigh.position.x = 0.16;
+      add(geo.upper, thigh);
+      const shin = add(geo.lower, thigh);
+      shin.position.set(...KNEE);
+      return { thigh, shin };
     });
-    this.hoop = add(new THREE.TorusGeometry(0.66, 0.026, 5, 34));
-    this.hoop.position.y = 2.35;
+    this.arm = new THREE.Group();
+    this.arm.position.set(0, 1.9, 0);
+    add(geo.arm, this.arm);
+    this.wire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2, 5).rotateZ(Math.PI / 2).translate(1, 0, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+    this.wire.position.set(0.94, 0.02, 0);
+    this.arm.add(this.wire);
+    this.group.add(this.arm);
     // The cut itself: a thin bright sector.
     this.arc = new THREE.Mesh(new THREE.RingGeometry(1.1, 3, 40, 1, -1.25, 2.5), new THREE.MeshBasicMaterial({ color: 0xf0d0ff, transparent: true, opacity: 0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.arc.rotation.x = -Math.PI / 2;
-    this.arc.position.y = 0.95;
-    this.wire = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.7, 5).rotateZ(Math.PI / 2).translate(1.45, 0, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
-    this.wire.position.y = 1.7;
-    this.group.add(this.arc, this.wire);
+    this.arc.position.y = 0.6;
+    this.group.add(this.arc);
   }
 
   update(dt, g, t) {
     this.group.position.set(g.x, 0, g.y);
     this.group.rotation.y = -g.a;
-    const u = this.mat.uniforms;
-    u.show.value = g.show;
+    const u = this.mat.uniforms, v = this.glass.uniforms, k = Math.min(1, dt * 6), breath = Math.sin(t * 1.5 + g.id);
+    u.show.value = v.show.value = g.show;
     u.time.value = t;
-    u.lit.value += (g.lit - u.lit.value) * Math.min(1, dt * 6);
+    u.base.value.copy(this.group.position);
+    u.lit.value += (g.lit - u.lit.value) * k;
+    u.anger.value += ((g.angry > 0 ? 1 : g.warned > 0 ? 0.5 + 0.5 * Math.sign(Math.sin(t * 22)) : 0) - u.anger.value) * Math.min(1, dt * 14);
+    v.anger.value = u.anger.value;
+    v.pulse.value = 0.5 + 0.5 * breath;
     u.flash.value = Math.max(0, u.flash.value - dt * 7);
-    this.mat.depthWrite = g.show > 0.6;
-    this.stilts.forEach((s, i) => { s.rotation.z = Math.sin(g.step * 1.5 + i * 2.09) * 0.16; });
-    this.body.position.y = Math.sin(t * 1.7 + g.id) * 0.06;
-    this.hoop.rotation.set(1.25 + Math.sin(t * 0.8) * 0.25, t * 1.4, 0);
-    const wind = g.mode === 'windup' ? Math.min(1, g.clock / 0.46) : 0;
-    this.wire.material.opacity = Math.max(wind, g.swing);
-    this.wire.material.color.setRGB(1.6 + wind * 3, 1 + wind * 1.6, 2 + wind * 3);
-    this.wire.rotation.set(0, g.swing > 0 ? 1.25 - g.swing * 2.5 : 1.3, wind * 0.35);
-    this.wire.scale.x = 0.3 + 0.7 * Math.max(wind, g.swing);
+    this.mat.depthWrite = g.show > 0.5;
+    for (const m of this.solid) m.castShadow = g.show > 0.5 && !this.inner.has(m);
+    // Three legs, one off the ground at a time.
+    const go = Math.min(1, Math.hypot(g.vx, g.vy) / 2);
+    this.legs.forEach(({ thigh, shin }, i) => {
+      const ph = g.step * 2 + i * 2.094, lift = Math.max(0, Math.sin(ph)) * go, reach = Math.cos(ph) * go;
+      thigh.rotation.z = lift * 0.3;
+      thigh.rotation.y = reach * 0.12;
+      shin.rotation.z = -lift * 0.42 + reach * 0.07;
+    });
+    this.body.position.y = breath * 0.025 + Math.abs(Math.sin(g.step * 3)) * go * 0.03;
+    this.arm.position.y = 1.9 + this.body.position.y;
+    this.lungs.forEach((m, i) => { m.scale.y = 1 + breath * (i ? 0.16 : -0.16); });
+    this.halo.rotation.set(Math.sin(t * 0.7 + g.id) * 0.07, t * (0.35 + u.anger.value * 2.2), 0.05);
+    const wind = g.mode === 'windup' ? Math.min(1, g.clock / 0.46) : 0, out = Math.max(wind, g.swing), hot = u.anger.value;
+    this.wire.material.opacity = out;
+    this.wire.material.color.setRGB(1.6 + wind * 3, 1 + wind * 1.6 - hot * 0.6, 2 + wind * 3 - hot * 1.6);
+    this.wire.scale.x = 0.15 + 0.85 * out;
+    this.arm.rotation.set(0, g.swing > 0 ? 1.25 - g.swing * 2.5 : 0.75 + wind * 0.5, wind * 0.12);
     this.arc.material.opacity = g.swing * g.swing * 0.9;
   }
+
+  dispose() { this.mat.dispose(); this.glass.dispose(); this.wire.material.dispose(); this.wire.geometry.dispose(); this.arc.material.dispose(); this.arc.geometry.dispose(); }
 }

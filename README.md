@@ -43,7 +43,7 @@ So the lamp key matters most: lamps on lets you see, lamps off hides you from th
 <details>
 <summary>Spoiler: the third side</summary>
 
-**Gleaners.** Nearly invisible, and two cuts will drop a marine. Lamps and flares strip the cloak. They came for the harrows, not for you.
+**Gleaners.** An ancient people, tiny and asleep in glass, kept alive for ever by the tall machines that carry them. Nearly invisible until a lamp or a flare finds them. They came for the harrows and will not touch you unless you attack them. A stray round earns a warning. Keep shooting, and every gleaner nearby fights back, and two cuts will drop a marine.
 
 ![Gleaners caught in the light at the quarry](docs/gleaner.jpg)
 

@@ -312,43 +312,57 @@ const cleanCuts = {
       },
     },
     {
-      goal: 'Kill what is hunting you', secret: true, at: [55, 32], mark: (s) => s.gleaners.filter((g) => g.show > 0.4).map((g) => [g.x, g.y]),
+      goal: 'Find what is in here with you', secret: true, at: [55, 32], mark: (s) => s.gleaners.map((g) => [g.x, g.y]),
       enter(s) {
+        s.vars.seen = 0;
         s.addPickup(56, 24, 'flares'); s.addPickup(69, 36, 'med');
-        s.addGleaner(68, 38, { wait: 3 });
-        s.say('okafor', 'Backs together. It bends light, so give it some. Keep a lamp on it and shoot what shines.');
+        s.addGleaner(68, 31, { wait: 3 });
+        s.say('okafor', 'Backs together. It bends light, so give it some. Nobody fires until I know what it is.');
       },
-      tick: (s) => s.gleaners.length === 0,
+      tick(s, dt) {
+        const g = s.gleaners[0];
+        if (!g) return true;
+        if (g.show > 0.8 && Math.hypot(g.x - s.leader.x, g.y - s.leader.y) < 13) s.vars.seen += dt;
+        return s.vars.seen > 2;
+      },
     },
     {
       goal: 'Restore the lights at both breakers', at: [55, 32], mark: open('fuses'),
       enter(s) {
         s.vars.n = 0;
-        s.vars.fuses = [[48, 14], [73, 49]].map(([x, y]) => s.addUse(x, y, { label: 'Reset the breaker', time: 2.4, r: 2.3, done: () => { s.vars.n++; if (s.vars.n === 1) s.addGleaner(62, 31, { wait: 2 }); } }));
-        s.addGleaner(40, 31, { wait: 4 });
-        s.pack(66, 23, 5); s.pack(32, 41, 5);
+        s.vars.fuses = [[48, 14], [73, 49]].map(([x, y]) => s.addUse(x, y, { label: 'Reset the breaker', time: 2.4, r: 2.3, done: () => {
+          s.vars.n++;
+          if (s.vars.n === 1) { s.wave([[30, 31], [62, 31]], 9, 2); if (!s.feud) s.after(5, () => s.say('brandt', 'It went straight past me. It could have had my head off, and it went for the harrow.')); }
+        } }));
+        if (!s.gleaners.length) s.addGleaner(62, 31, { wait: 2 });
+        s.pack(66, 23, 6); s.pack(32, 41, 6);
         s.addPickup(53, 47, 'flares'); s.addPickup(43, 13, 'med'); s.addPickup(72, 21, 'nades');
-        s.say('wren', 'That was not a harrow. Lantern, I have no file for that. I have no file for anything like that.');
+        s.say('vale', 'It is a machine. No, there is somebody in it. Behind the glass. Somebody very small.');
+        s.after(5, () => s.say('okafor', s.feud ? 'It did nothing until we shot it. Next one, fingers off triggers.' : 'It is looking right at us and doing nothing. So we do nothing. Fingers off triggers.'));
+        s.after(11, () => s.say('wren', 'Lantern, I have no file for that. I have no file for anything like that.'));
       },
       tick: (s) => s.vars.n >= 2,
       pass: (s) => s.setLamps('works', true),
     },
     {
-      goal: 'Kill everything left in the works', at: [66, 32], mark: (s) => [...hunt(s), ...s.gleaners.filter((g) => g.show > 0.3).map((g) => [g.x, g.y])],
+      goal: 'Kill every harrow in the works', at: [66, 32], mark: hunt,
       enter(s) {
         s.addPickup(69, 26, 'med'); s.addPickup(56, 38, 'nades'); s.addPickup(56, 30, 'flares');
-        s.say('brandt', 'Lights! I can see it. I can see three of them.');
-        s.wave([[84, 28], [84, 35]], 12, 5);
+        s.say('brandt', 'Lights! I can see them now. There are three of them.');
+        s.after(4, () => s.say('okafor', 'They are only cutting harrows. Keep your fire off them.'));
+        s.wave([[84, 28], [84, 35]], 13, 5);
+        s.after(9, () => s.wave([[30, 28], [30, 35], [84, 31]], 11, 5));
         while (s.gleaners.length < 3) s.addGleaner(80 + s.gleaners.length * 4, 30, { wait: 2 });
       },
-      tick: (s) => allDead(s) && s.gleaners.length === 0,
+      tick: (s) => s.stageTime > 10 && allDead(s),
     },
     { goal: 'Read the works log', at: [72, 29], mark: [88, 31], enter(s) { s.addUse(88.6, 31.5, { label: 'Read the works log', time: 1.4, r: 2.4, done: () => { s.vars.read = true; } }); s.addPickup(83, 38, 'parts'); s.addPickup(83, 24, 'parts'); }, tick: (s) => s.vars.read },
   ],
   after: [
-    ['yun', 'Works log, day sixteen. "They walked past us. They stood in the hall and killed two hundred harrows, and they walked past us. Then someone turned on a lamp."'],
-    ['okafor', 'They are here for the harrows. We are just carrying the thing that calls them.'],
+    ['yun', 'Works log, day sixteen. "They walked past us. They stood in the hall and killed two hundred harrows, and they walked past us. Then Dell shot at one."'],
+    ['okafor', 'And after that they did not walk past. Remember Dell, all of you.'],
     ['wren', 'The log has a name for them. Gleaners. The ones who come after the harvest and clean the field.'],
+    ['vale', 'The one in the glass had tubes going in. Hundreds. I do not think it has walked on its own legs since before we had legs.'],
   ],
 };
 
@@ -359,7 +373,7 @@ const threeSides = {
     ['wren', 'The harrows started in the Halden quarry. Four burrows are open there. Collapse them and we cut the swarm off at the root.'],
     ['brandt', 'And the gleaners?'],
     ['wren', 'They have had the same idea.'],
-    ['okafor', 'They kill harrows. We kill harrows. They also kill us. Let the first two get busy with each other and stay out of the middle.'],
+    ['okafor', 'They kill harrows. We kill harrows. Watch where you throw things, and there is no reason for anyone to fall out.'],
   ],
   build(m) {
     m.rim(3);
@@ -384,17 +398,18 @@ const threeSides = {
         s.pack(45, 41, 5); s.pack(62, 52, 4);
         s.addGleaner(62, 30, { wait: 1 }); s.addGleaner(70, 44, { wait: 1 });
         for (const [x, y, w] of [[42, 60, 'nades'], [54, 67, 'med'], [66, 61, 'flares'], [48, 36, 'med'], [58, 38, 'nades'], [28, 32, 'flares'], [66, 16, 'med'], [32, 26, 'nades'], [20, 24, 'med'], [22, 44, 'parts'], [86, 54, 'parts'], [52, 14, 'parts'], [85, 42.5, 'parts']]) s.addPickup(x, y, w);
-        s.after(2, () => s.say('yun', 'I can hear cutting. They are already in there.'));
+        s.after(2, () => s.say('yun', 'I can hear cutting. They started without us.'));
       },
       tick(s) {
         const left = s.burrows.filter((b) => b.alive).length;
         if (left < 4 && s.once('b1')) s.say('okafor', 'One down. Three to go.');
         if (left < 3 && s.once('b2')) { s.say('sorley', 'Lantern Squad? This is Sorley. I am alive. I am under the beacon at Highfield. Please listen to me.'); s.addGleaner(46, 34, { wait: 2 }); }
-        if (left < 2 && s.once('b3')) s.say('sorley', 'The gleaners do not hate you. To them, a lamp is how you feed a harrow. They think you are the farmers.');
+        if (left < 2 && s.once('b3')) s.say('sorley', 'I have watched the gleaners for nineteen days. They are old, Sergeant. I do not mean their kind. I mean each one of them. The machines breathe for them, and mend them, and never stop.');
         // Fresh gleaners keep arriving, though never many at once.
         if (s.gleaners.length === 0 && !s.vars.wait) { s.vars.wait = true; s.after(24, () => { s.vars.wait = false; if (s.gleaners.length < 2) s.addGleaner(s.rng.pick([46, 62]), 38, { wait: 2 }); }); }
         return left === 0;
       },
+      pass: (s) => s.after(6, () => s.say('sorley', 'If you mean to live forever, you cannot leave something loose that eats worlds. That is all this is to them. Keeping house.')),
     },
     {
       goal: 'Kill every harrow in the quarry', at: [45, 40], mark: hunt,
@@ -429,7 +444,7 @@ const threeSides = {
 
 // ------------------------------------------------------------------ 6
 const lastLight = {
-  id: 'last-light', swarm: 1.15, name: 'Last Light', place: 'Highfield beacon', size: [86, 86], seed: 58, start: [43, 77],
+  id: 'last-light', swarm: 1.08, name: 'Last Light', place: 'Highfield beacon', size: [86, 86], seed: 58, start: [43, 77],
   brief: [
     ['wren', 'If you light that beacon, every harrow that can walk will come. I have one ship and no artillery. Say it out loud for me, Sergeant.'],
     ['okafor', 'We light it. We hold it. When they are all there, Sorley drops the beacon\'s reactor charge on the field, and we shoot what is left.'],
@@ -481,9 +496,9 @@ const lastLight = {
         s.after(33, () => { s.wave([...N, ...S], 20, 6); s.addPickup(40, 48, 'nades'); });
         s.after(40, () => {
           for (const [x, y] of [[43, 53], [35, 43], [51, 43]]) { const g = s.addGleaner(x, y, { calm: true }); g.show = 0; g.a = Math.atan2(43 - y, 43 - x); }
-          s.after(1.4, () => s.say('vale', 'Behind us! Gleaners inside the line, three of them, and they are not moving.'));
-          s.after(5, () => s.say('okafor', 'Hold your fire. Hold. They are facing out.'));
-          s.after(8, () => { s.makeTruce(); s.say('gleaner', 'LAMP. HARROW. SAME FIELD. CUT.'); });
+          s.after(1.4, () => s.say('vale', 'Behind us! Gleaners, inside the line. Three of them. They just walked in.'));
+          s.after(5, () => s.say('okafor', 'Leave them be. Look at them. They are facing out.'));
+          s.after(8, () => { s.makeTruce(); s.say('gleaner', 'YOUR LIVES ARE SHORT. OURS ARE NOT. WE WILL STAND IN FRONT.'); });
         });
         s.after(56, () => { s.wave([...N, ...E, ...W], 26, 7); s.addPickup(46, 48, 'med'); s.addPickup(38, 41, 'flares'); });
         s.after(78, () => { s.wave([...N, ...S, ...E, ...W], 34, 10); s.addPickup(43, 35, 'nades'); s.say('sorley', 'Reactor charge at eighty percent. Keep them out there a little longer!'); });

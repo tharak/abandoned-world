@@ -107,6 +107,9 @@ export class Sound {
       case 'hold': case 'lead': this.tone({ freq: 640, peak: 0.07, tail: 0.06 }); this.tone({ freq: e.on === false ? 520 : 860, peak: 0.07, tail: 0.09, delay: 0.07 }); break;
       case 'pickup': [523, 784, 1047].forEach((f, i) => this.tone({ freq: f, type: 'triangle', peak: 0.1, tail: 0.16, delay: i * 0.055 })); break;
       case 'windup': if (e.on === 'marine' || near > 0.5) { this.tone({ freq: 260, to: 1700, type: 'sawtooth', peak: 0.15 * near + 0.02, hold: 0.22, tail: 0.24, pan, cut: 3200 }); } break;
+      case 'warn': [620, 465, 620].forEach((f, i) => this.tone({ freq: f, to: f * 0.98, type: 'square', peak: 0.1, hold: 0.07, tail: 0.06, delay: i * 0.15, pan, cut: 1500 })); break;
+      case 'provoked': [196, 185, 131].forEach((f, i) => this.tone({ freq: f, to: f * 0.7, type: 'sawtooth', peak: 0.22, hold: 0.12, tail: 0.5, delay: i * 0.13, pan, cut: 900 })); break;
+      case 'calmed': [330, 440].forEach((f, i) => this.tone({ freq: f, type: 'triangle', peak: 0.09, hold: 0.1, tail: 0.6, delay: i * 0.16 })); break;
       case 'strike': this.hiss({ freq: 7600, to: 1100, q: 3, peak: 0.55 * near, tail: 0.28, pan }); this.tone({ freq: 2100, to: 320, peak: 0.2 * near, tail: 0.35, pan }); break;
       case 'spark': if (this.ready('spark', 0.06)) this.tone({ freq: 1900 + R() * 900, to: 1300, type: 'triangle', peak: 0.12 * near, tail: 0.16, pan }); break;
       case 'cloak': this.tone({ freq: 1500, to: 190, peak: 0.12 * near, tail: 0.75, pan }); break;

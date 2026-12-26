@@ -21,7 +21,7 @@ export class Bot {
       this.stuck = Math.hypot(m.x - this.last.x, m.y - this.last.y) < 0.3 ? this.stuck + 1 : 0;
       this.last = { x: m.x, y: m.y };
     }
-    const foes = [...sim.harrows.filter((h) => h.rise < 0.3), ...(sim.truce ? [] : sim.gleaners.filter((g) => g.show > 0.4 && !g.calm))]
+    const foes = [...sim.harrows.filter((h) => h.rise < 0.3), ...(sim.truce ? [] : sim.gleaners.filter((g) => g.angry > 0 && g.show > 0.4 && !g.calm))]
       .map((f) => ({ f, d: Math.hypot(f.x - m.x, f.y - m.y) })).filter((o) => o.d < 15 && sees(sim.map, m, o.f)).sort((a, b) => a.d - b.d);
     const foe = foes[0], goal = this.goal;
     // Human hands: a beat to notice a new target, and an aim that drifts.
