@@ -3,7 +3,7 @@ import { CAST } from '../sim/cast.js';
 import { MISSIONS, afterword } from '../sim/missions.js';
 import { UPGRADES, COSTS, blurb } from '../sim/upgrades.js';
 import { known, listed } from '../sim/known.js';
-import { DIFFICULTY } from '../sim/sim.js';
+import { DIFFICULTY, SQUAD } from '../sim/sim.js';
 import { GameMap } from '../sim/map.js';
 import { portrait } from './portraits.js';
 
@@ -87,8 +87,8 @@ export function debrief(index, sim, save, act) {
     const lvl = save.upgrades[u.id], cost = COSTS[lvl];
     return `<button data-do="buy:${u.id}" ${lvl >= 3 || save.parts < cost ? 'disabled' : ''}><b>${u.name}<span class="pips">${[0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</span></b><p>${blurb(u, known(save))}</p><span class="cost">${lvl >= 3 ? 'Complete' : `${cost} salvage`}</span></button>`;
   }).join('');
-  show(`<div class="sheet"><header><div><p>${m.place}</p><h2>${m.name}: done</h2></div></header><main>
-    <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div>${s.gleaners ? `<div><b>${s.gleaners}</b><span>gleaners killed</span></div>` : ''}<div><b>${s.shots ? Math.round((s.hits / s.shots) * 100) : 0}%</b><span>your accuracy</span></div><div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
+  show(`<div class="sheet"><header><div><p>${m.place}</p><h2>${m.name}: you got out</h2></div></header><main>
+    <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div>${s.gleaners ? `<div><b>${s.gleaners}</b><span>gleaners killed</span></div>` : ''}${s.waves ? `<div><b>${s.waves}</b><span>waves outlasted</span></div>` : ''}${s.shots ? `<div><b>${Math.round((s.hits / s.shots) * 100)}%</b><span>your accuracy</span></div>` : ''}<div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
     <div class="talk">${talk(afterword(m, sim.choice))}</div>
     ${last ? '' : `<div><div class="section"><h3>Spend salvage on the squad</h3><span id="parts">${save.parts} salvage</span></div><div class="shop">${shop()}</div></div>`}
     </main><footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="next" data-first>${last ? 'Leave Fallow' : `Next: ${MISSIONS[index + 1].name}`}</button></footer></div>`, {
@@ -121,22 +121,32 @@ export function pause(sim, act) {
   show(`<div class="sheet veil"><header><div><p>${sim.mission.name}</p><h2>Paused</h2></div></header><main><div class="list"><button data-do="resume" data-first><b>Resume</b></button><button data-do="retry"><b>Restart from the last checkpoint</b></button><button data-do="controls"><b>How to play</b></button><button data-do="settings"><b>Settings</b></button><button data-do="back"><b>Leave to the main menu</b></button></div></main><footer></footer></div>`, act);
 }
 
+const JOBS = {
+  okafor: ['Submachine gun and flares', 'Fires on the move without slowing down. A flare lights the ground and pulls attention away from the squad. For open ground, and for getting out.'],
+  brandt: ['Revolver and bombs', 'One round goes through whatever is in front of it, and what is behind that. Bombs clear a wide area, and nobody sets a charge faster. For tight groups.'],
+  yun: ['Minigun', 'Needs a moment to spin up and is slow to carry. Brace to plant it: tighter fire, less hurt, no moving. For holding ground.'],
+  vale: ['Sword and shove', 'Never needs ammunition, and makes no noise. Quick, and armoured. For the dark, and for close quarters.'],
+};
+const squad = SQUAD.map((m) => `<div>${portrait(m.id)}<div><h3>${m.name}, ${m.role.toLowerCase()}</h3><p><b>${JOBS[m.id][0]}.</b> ${JOBS[m.id][1]}</p></div></div>`).join('');
+
 // Only explains what the player has already run into.
 const tips = (k) => [
   k.harrows
-    ? ['Harrows follow light', 'With lamps on they spot you from across a field. With lamps off you can walk to within a few metres. A flare pulls every harrow nearby, so throw one, then throw a grenade after it.']
+    ? ['Harrows follow light', 'With lamps on they spot you from across a field. With lamps off you can walk to within a few metres. A flare pulls every harrow nearby, so Okafor can throw one and Brandt can throw a bomb after it.']
     : ['Light works both ways', 'With lamps on you see further, and you can be seen from across a field. With lamps off you can get much closer to whatever is out there. A thrown flare draws attention away from you.'],
   k.gleaners && ['Leave the gleaners alone', 'They hunt harrows, not you, and hide until a lamp or a flare finds them. A stray round earns a warning. Keep shooting and every gleaner nearby turns on you until you stop.'],
   k.stalker && !k.gleaners && ['Something else is here', 'It is almost invisible until a lamp or a flare finds it. When the radio hisses, it is close. It has not touched anyone yet, so think before you shoot at it.'],
+  ['You decide when to leave', 'Once the way out is open, nothing makes you take it. Staying pays more salvage, and gets harder by the minute. Walk to the exit and hold Use when you have had enough.'],
   ['Nobody is lost at once', 'A downed marine has 32 seconds. Hold Use beside them, or let the squad do it. If you go down you take over whoever is still standing.'],
 ].filter(Boolean).map(([head, text]) => `<div><h3>${head}</h3><p>${text}</p></div>`).join('');
 
 export function controls(save, act) {
-  const rows = [['W A S D', 'Move'], ['Mouse', 'Aim, left button fires'], ['Right button or G', 'Grenade'], ['Q', 'Flare'], ['F', 'Squad lamps on or off'], ['Space', 'Shove'], ['Shift', 'Sprint'], ['E (hold)', 'Use, revive, set charges'], ['C', 'Squad holds or follows'], ['1 to 4, Tab', 'Switch marine'], ['R', 'Reload'], ['Esc', 'Pause']];
+  const rows = [['W A S D', 'Move'], ['Mouse', 'Aim, left button fires'], ['1 to 4, Tab', 'Switch marine'], ['Right button or Space', 'Their special'], ['F', 'Squad lamps on or off'], ['Shift', 'Sprint'], ['E (hold)', 'Use, revive, set charges'], ['C', 'Squad holds or follows'], ['R', 'Reload'], ['Esc', 'Pause']];
   show(`<div class="sheet veil"><header><h2>How to play</h2></header><main>
+    <div class="squad">${squad}</div>
     <div class="tips">${tips(known(save))}</div>
     <div class="keys">${rows.map(([k, v]) => `<div><b>${k}</b><span>${v}</span></div>`).join('')}</div>
-    <p style="color:var(--dust);max-width:46em">On a gamepad: sticks move and aim, right trigger fires, left trigger sprints, bumpers throw, X uses, Y toggles lamps, B shoves. On a touch screen: drag on the left half to move and on the right half to aim and fire.</p>
+    <p style="color:var(--dust);max-width:46em">On a gamepad: sticks move and aim, right trigger fires, left trigger sprints, bumpers or B use the special, X uses things, Y toggles lamps, D-pad sideways switches marine. On a touch screen: drag on the left half to move and on the right half to aim and fire, and tap a name to switch to them.</p>
     </main><footer><button class="go" data-do="back" data-first>Back</button></footer></div>`, act);
 }
 

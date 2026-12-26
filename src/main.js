@@ -12,6 +12,8 @@ import { load, store, restart } from './save.js';
 
 const canvas = document.getElementById('stage'), hudRoot = document.getElementById('hud');
 const save = load(), set = save.settings;
+// A checkpoint saved by an older version may point at a stage that is gone.
+if (save.at && !MISSIONS[save.at.mission]?.stages[save.at.stage]) save.at = MISSIONS[save.at.mission] ? { mission: save.at.mission, stage: 0, time: 0 } : null;
 const engine = new Engine(canvas), sound = new Sound(), hud = new Hud(hudRoot), input = new Input(canvas, document.getElementById('touch'));
 
 let sim = null, view = null, index = 0, mode = 'menu', lag = 0, overAt = 0, last = performance.now(), now = 0;

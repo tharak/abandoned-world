@@ -1,7 +1,8 @@
 // Draws a Sim. Owns the scene for one mission; reacts to its events.
 import * as THREE from 'three';
 import { WorldView } from './world.js';
-import { MarineView, HarrowsView, GleanerView } from './actors.js';
+import { HarrowsView, GleanerView } from './actors.js';
+import { MarineView } from './marines.js';
 import { LiftsView } from './lifts.js';
 import { Fx } from './fx.js';
 import { castRay } from '../sim/map.js';
@@ -98,19 +99,21 @@ export class View {
     engine.jump(sim.leader.x, sim.leader.y);
   }
 
-  body(b) { b.drawn = true; this.harrows.drop(b.x, b.y, b.a, 1, b.cut); this.fx.splat(b.x, b.y, 1.3, ICHOR[0]); }
+  body(b) { b.drawn = true; this.harrows.drop(b.x, b.y, b.a, 1, b.cut, 0, true); this.fx.splat(b.x, b.y, 1.3, ICHOR[0], 1e6); }
 
   on(e) {
     const { fx, engine } = this;
     switch (e.type) {
       case 'shot': {
-        fx.tracer(e.x, e.y, e.x1, e.y1, e.mine);
-        this.marines[e.index].kick = 1;
+        const big = e.gun === 'revolver';
+        fx.tracer(e.x, e.y, e.x1, e.y1, e.mine, e.gun);
+        this.marines[e.index].fired();
+        if (big && e.mine) engine.shake = Math.min(1, engine.shake + 0.16);
         const l = this.flash[e.mine ? 0 : 1];
         l.position.set(e.x, 1.4, e.y);
-        l.intensity = e.mine ? 34 : 18;
+        l.intensity = (e.mine ? 34 : 18) * (big ? 1.7 : e.gun === 'minigun' ? 0.8 : 1);
         const a = Math.atan2(e.y1 - e.y, e.x1 - e.x);
-        fx.hot.add({ x: e.x + Math.cos(a) * 0.6, y: 1.24, z: e.y + Math.sin(a) * 0.6, vx: 0, vy: 0, vz: 0, life: 0.05, r: 2.2, gr: 1.4, b: 0.6, a: 1, s0: 0.75, s1: 0.4 });
+        fx.hot.add({ x: e.x + Math.cos(a) * 0.6, y: 1.24, z: e.y + Math.sin(a) * 0.6, vx: 0, vy: 0, vz: 0, life: 0.05, r: 2.2, gr: 1.4, b: 0.6, a: 1, s0: big ? 1.25 : 0.7, s1: 0.4 });
         if (e.hit === 'harrow') { fx.sparks(e.x1, 0.26, e.y1, 5, EMBER, 5, 0.4, 0.13, a, 1.6); if (Math.random() < 0.35) fx.splat(e.x1 + Math.cos(a) * 0.8, e.y1 + Math.sin(a) * 0.8, 0.7 + Math.random() * 0.7, ICHOR[1]); }
         else if (e.hit === 'gleaner') fx.sparks(e.x1, 1.7, e.y1, 6, PEARL, 7, 0.35, 0.13, a + Math.PI, 2);
         else if (e.hit === 'wall') { fx.sparks(e.x1, 1, e.y1, 3, [1.8, 1.2, 0.7], 4, 0.22, 0.09, a + Math.PI, 2.2); fx.puff(e.x1, 1, e.y1, 1, [0.42, 0.36, 0.34], { s0: 0.2, s1: 0.8, a: 0.3, life: 0.5 }); }
@@ -151,6 +154,8 @@ export class View {
         break;
       case 'down': fx.splat(e.x, e.y, 1.9, '#5a0f12'); break;
       case 'shove': fx.ring(e.x + Math.cos(e.a), e.y + Math.sin(e.a), 2.4, '#ffe2b8', 0.28); engine.shake = Math.min(1, engine.shake + 0.35); break;
+      case 'slash': if (e.mine && e.hits) engine.shake = Math.min(1, engine.shake + 0.14); break;
+      case 'brace': if (e.on) fx.puff(e.x, 0.1, e.y, 6, DUST, { speed: 1.8, s0: 0.3, s1: 1.1, a: 0.4, life: 0.7 }); break;
       case 'strike': fx.sparks(e.x + Math.cos(e.a) * 2, 1, e.y + Math.sin(e.a) * 2, 12, PEARL, 8, 0.3, 0.12, e.a + 1.4, 1.2); engine.shake = Math.min(1.2, engine.shake + 0.3); break;
       case 'spark': { for (const [g, v] of this.gleaners) if (Math.hypot(g.x - e.x, g.y - e.y) < 0.1) v.mat.uniforms.flash.value = 0.7; break; }
       case 'cloak': for (let i = 0; i < 16; i++) fx.hot.add({ x: e.x + (Math.random() - 0.5) * 0.8, y: Math.random() * 3, z: e.y + (Math.random() - 0.5) * 0.8, vx: 0, vy: 0.8, vz: 0, life: 0.9, r: 0.9, gr: 0.65, b: 1.3, a: 0.8, s0: 0.12, s1: 0.02 }); break;

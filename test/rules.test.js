@@ -1,7 +1,7 @@
 // The rules the game explains to the player, checked one at a time.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PACE, Sim, TICK, blankInput } from '../src/sim/sim.js';
+import { PACE, SQUAD, Sim, TICK, WEAPONS, blankInput } from '../src/sim/sim.js';
 import { MISSIONS, afterword } from '../src/sim/missions.js';
 import { UPGRADES, blurb } from '../src/sim/upgrades.js';
 import { known, listed } from '../src/sim/known.js';
@@ -127,7 +127,7 @@ test('grenades collapse burrows and walls stop bullets', () => {
   assert.equal(b.alive, false);
   const h = still(sim.addHarrow(24, 20));
   sim.leader.a = 0;
-  for (let i = 0; i < 20; i++) { sim.leader.cool = 0; sim.tryFire(sim.leader, 0, 1); }
+  for (let i = 0; i < 20; i++) { sim.leader.cool = 0; sim.tryFire(sim.leader, 1, true); }
   assert.equal(h.hp, h.max);
 });
 
@@ -198,8 +198,8 @@ test('the campaign ends with one lift raised, and each choice has its own ending
     sim.events.length = 0;
     run(sim, 24);
     told[what] = sim.events.filter((e) => e.type === 'radio').map((e) => e.text);
-    [sim.leader.x, sim.leader.y] = [43, 75];
-    run(sim, 0.1);
+    [sim.leader.x, sim.leader.y] = [42.6, 76];
+    run(sim, 3, { ...blankInput(), use: true });
     assert.equal(sim.over, 'won');
     told[what].push(...afterword(finale, sim.choice).map(([, text]) => text));
   }
@@ -213,4 +213,102 @@ test('a checkpoint after the choice remembers it, and choosing again does not', 
   assert.equal(sim.choice, null);
   run(sim, 1.2);
   assert.ok(sim.vars.lifts.every((u) => u.on), 'no need to hear it all twice');
+});
+
+// Four marines, four jobs.
+const [SCOUT, BOMBER, HEAVY, BLADE] = [0, 1, 2, 3];
+const solo = (who, over) => { // everyone else sits this one out
+  const sim = new Sim(field(over));
+  sim.marines.forEach((m, i) => { if (i !== who) { m.state = 'out'; m.x = m.y = 2; } });
+  sim.setLead(who);
+  [sim.leader.x, sim.leader.y, sim.leader.a] = [15, 20, 0];
+  return sim;
+};
+const input = (over) => ({ ...blankInput(), aim: { x: 30, y: 20 }, ...over });
+
+test('nobody shares a weapon or a special', () => {
+  assert.equal(new Set(SQUAD.map((m) => m.weapon)).size, 4);
+  assert.equal(new Set(SQUAD.map((m) => m.skill)).size, 4);
+  for (const m of SQUAD) assert.ok(WEAPONS[m.weapon]);
+});
+
+test('one revolver round goes through a line of harrows, a submachine gun round does not', () => {
+  for (const [who, hurt] of [[BOMBER, 3], [SCOUT, 1]]) {
+    const sim = solo(who), line = [20, 21.5, 23].map((x) => still(sim.addHarrow(x, 20)));
+    sim.tryFire(sim.leader, 1, true);
+    assert.equal(line.filter((h) => h.hp < h.max).length, hurt, SQUAD[who].name);
+  }
+});
+
+test('each special belongs to one marine', () => {
+  const seen = [SCOUT, BOMBER, HEAVY, BLADE].map((who) => { const sim = solo(who); sim.events.length = 0; sim.step(TICK, input({ skill: true })); return sim.events.map((e) => (e.type === 'throw' ? e.kind : e.type)).filter((t) => ['flare', 'grenade', 'brace', 'shove'].includes(t)).join(); });
+  assert.deepEqual(seen, ['flare', 'grenade', 'brace', 'shove']);
+});
+
+test('bombs and flares are remade one at a time, up to two', () => {
+  const sim = new Sim(field());
+  sim.nades = sim.flareCount = 0;
+  run(sim, 21);
+  assert.deepEqual([sim.nades, sim.flareCount], [1, 1]);
+  run(sim, 60);
+  assert.deepEqual([sim.nades, sim.flareCount], [2, 2]);
+});
+
+test('the minigun has to spin up, and bracing trades moving for safety', () => {
+  const sim = solo(HEAVY), m = sim.leader, shots = () => sim.events.filter((e) => e.type === 'shot').length;
+  run(sim, 0.4, input({ fire: true }));
+  assert.equal(shots(), 0);
+  run(sim, 1, input({ fire: true }));
+  assert.ok(shots() > 14, `${shots()} rounds`);
+  sim.brace(m, true);
+  const hurt = () => { m.hp = m.max; sim.hurtMarine(m, 20, { kind: 'harrow' }); return m.max - m.hp; }, low = hurt();
+  sim.brace(m, false);
+  assert.ok(low < hurt() * 0.6);
+  sim.brace(m, true);
+  const x = m.x;
+  run(sim, 0.1, input({ mx: 1 }));
+  assert.ok(Math.abs(m.x - x) < 0.05 && m.braced, 'rooted');
+  run(sim, 1, input({ mx: 1 }));
+  assert.ok(m.x > x + 1 && !m.braced, 'walking off gets up');
+});
+
+test('the sword kills without waking the harrow behind, a gun wakes it', () => {
+  for (const [who, woke] of [[BLADE, false], [BOMBER, true]]) {
+    const sim = solo(who);
+    sim.lampsOn = false;
+    const near = still(sim.addHarrow(17, 20)), far = still(sim.addHarrow(27, 20));
+    far.a = 0;
+    for (let i = 0; i < 3; i++) { sim.leader.cool = 0; sim.attack(sim.leader, 1); }
+    assert.ok(near.hp <= 0);
+    assert.equal(far.aware, woke, SQUAD[who].name);
+    assert.equal(sim.leader.ammo, who === BLADE ? 0 : 3);
+  }
+});
+
+// Getting out.
+test('every mission ends in an escape, and no goal asks for a massacre', () => {
+  for (const m of MISSIONS) {
+    assert.ok(m.stages.at(-1).escape, m.name);
+    for (const s of m.stages) assert.ok(!/kill|every harrow|clear the/i.test(s.goal), s.goal);
+  }
+});
+
+test('waves never stop and never shrink, until the player leaves', () => {
+  for (const m of MISSIONS) {
+    const sim = new Sim(m, { stage: m.stages.length - 1, seed: 3 }), sizes = [];
+    for (let t = 0; t < 150; t += TICK) {
+      sim.step(TICK, blankInput());
+      for (const e of sim.events) if (e.type === 'wave') { sizes.push(sim.queue.length); }
+      sim.events.length = 0;
+      if (sim.queue.length === 0) for (const h of sim.harrows) h.hp = 0; // even if every last one dies
+      for (const q of sim.marines) q.hp = q.max;
+    }
+    assert.equal(sim.over, null, `${m.name} ended by itself`);
+    assert.ok(sizes.length >= 8 && sizes.at(-1) > sizes[0] * 1.5, `${m.name}: ${sizes}`);
+    const [x, y] = sim.marks()[0];
+    [sim.leader.x, sim.leader.y] = [x, y];
+    for (let t = 0; t < 3 && !sim.over; t += TICK) { sim.leader.hp = 100; sim.leader.x = x; sim.leader.y = y; sim.step(TICK, input({ use: true })); }
+    assert.equal(sim.over, 'won', `${m.name}: could not leave`);
+    assert.ok(sim.stats.waves >= 7);
+  }
 });

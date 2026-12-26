@@ -1,99 +1,6 @@
-// Marines, harrows and gleaners. All built facing +x.
+// Harrows and gleaners. All built facing +x.
 import * as THREE from 'three';
 import { Batch } from './batch.js';
-
-const SUIT = '#b9ad98', SUIT_DARK = '#7c7368', PLATE = '#4b484f', RUBBER = '#2b272d';
-
-export class MarineView {
-  constructor(who) {
-    this.group = new THREE.Group();
-    const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 });
-    const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-    const tag = '#' + who.color.toString(16).padStart(6, '0');
-
-    // Legs swing on their own; the torso follows the rifle.
-    this.legs = [-1, 1].map((s) => {
-      const b = new Batch();
-      b.box(0.24, 0.46, 0.22, SUIT_DARK, 0, -0.46, 0).box(0.21, 0.42, 0.2, SUIT, 0.01, -0.84, 0).box(0.28, 0.14, 0.24, PLATE, 0.03, -0.56, 0).box(0.38, 0.14, 0.24, RUBBER, 0.06, -0.92, 0);
-      const m = b.mesh(cloth);
-      m.position.set(0, 0.92, s * 0.15);
-      return m;
-    });
-    this.hips = new THREE.Group();
-    this.hips.add(...this.legs);
-
-    const t = new Batch();
-    t.box(0.34, 0.2, 0.44, RUBBER, 0, 0.86, 0).box(0.4, 0.46, 0.52, SUIT, 0, 1.02, 0).box(0.2, 0.36, 0.44, PLATE, 0.16, 1.08, 0);
-    t.box(0.09, 0.3, 0.09, tag, 0.24, 1.1, 0.13); // name stripe
-    // Squared pack with a rolled groundsheet.
-    t.box(0.28, 0.56, 0.44, '#6a6458', -0.32, 0.98, 0).tube(0.1, 0.1, 0.5, '#8d7b5c', -0.34, 1.36, 0, 8, Math.PI / 2).box(0.06, 0.3, 0.3, tag, -0.47, 1.1, 0);
-    t.box(0.22, 0.12, 0.2, PLATE, 0, 1.42, 0.3).box(0.22, 0.12, 0.2, PLATE, 0, 1.42, -0.3);
-    // Round helmet, wide visor band, a brow peak like a miner's.
-    t.ball(0.215, SUIT, -0.01, 1.68, 0, [1.08, 1, 1], 2).box(0.16, 0.05, 0.36, SUIT_DARK, 0.17, 1.76, 0).tube(0.17, 0.19, 0.1, RUBBER, 0, 1.44, 0, 10).box(0.3, 0.035, 0.07, tag, -0.02, 1.885, 0);
-    // Arms and rifle.
-    const arm = (x0, y0, z0, x1, y1, z1, r, col) => {
-      const a = new THREE.Vector3(x0, y0, z0), d = new THREE.Vector3(x1, y1, z1).sub(a), len = d.length();
-      const g = new THREE.CylinderGeometry(r * 0.85, r, len, 7).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
-      t.add(g, col, x0, y0, z0);
-    };
-    arm(0, 1.42, 0.31, 0.08, 1.14, 0.38, 0.09, SUIT); arm(0.08, 1.14, 0.38, 0.32, 1.2, 0.24, 0.08, SUIT_DARK);
-    arm(0, 1.42, -0.31, 0.28, 1.18, -0.24, 0.09, SUIT); arm(0.28, 1.18, -0.24, 0.62, 1.24, 0.14, 0.075, SUIT_DARK);
-    this.torso = new THREE.Group();
-    this.torso.add(t.mesh(cloth));
-    const gun = new Batch();
-    gun.box(0.62, 0.13, 0.09, '#38343b', 0.42, 1.2, 0.22).box(0.5, 0.06, 0.05, '#57525a', 0.9, 1.24, 0.22).box(0.1, 0.2, 0.07, '#57525a', 0.42, 1.03, 0.22).box(0.2, 0.09, 0.06, tag, 0.3, 1.33, 0.22).box(0.24, 0.14, 0.07, '#2b272d', 0.04, 1.17, 0.22);
-    this.gun = gun.mesh(cloth);
-    const g = new Batch();
-    g.box(0.05, 0.11, 0.3, '#ffe0a8', 0.2, 1.63, 0);
-    this.visor = g.mesh(glow, { cast: false, receive: false });
-    this.lampFace = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 10).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    this.lampFace.position.set(0.16, 1.5, -0.3);
-    this.torso.add(this.gun, this.visor, this.lampFace);
-    this.group.add(this.hips, this.torso);
-
-    // A ring on the ground, drawn over everything, so nobody is lost behind a wall.
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.7, 40), new THREE.MeshBasicMaterial({ color: who.color, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false }));
-    this.ring.rotation.x = -Math.PI / 2;
-    this.ring.position.y = 0.04;
-    this.ring.renderOrder = 5;
-    this.group.add(this.ring);
-    this.pose = 0;
-    this.kick = 0;
-    this.heading = 0;
-  }
-
-  update(dt, m, lead, lampsOn) {
-    this.group.visible = m.state !== 'out';
-    this.group.position.set(m.x, 0, m.y);
-    const fall = m.state === 'down' ? 1 : 0;
-    this.pose += (fall - this.pose) * Math.min(1, dt * 7);
-    this.kick = Math.max(0, this.kick - dt * 9);
-    const speed = Math.hypot(m.vx, m.vy);
-    const face = speed > 0.6 ? Math.atan2(m.vy, m.vx) : m.a;
-    // Walking backwards: legs point the other way rather than twisting round.
-    let legs = face;
-    if (Math.cos(face - m.a) < -0.25) legs += Math.PI;
-    let turn = (legs - this.heading) % (Math.PI * 2);
-    if (turn > Math.PI) turn -= Math.PI * 2;
-    if (turn < -Math.PI) turn += Math.PI * 2;
-    this.heading += turn * Math.min(1, dt * 12);
-    this.hips.rotation.y = -this.heading;
-    this.torso.rotation.y = -m.a;
-    const swing = Math.sin(m.step * 2.7) * Math.min(1, speed / 3.5) * 0.75;
-    this.legs[0].rotation.z = swing;
-    this.legs[1].rotation.z = -swing;
-    this.torso.position.y = Math.abs(Math.cos(m.step * 2.7)) * Math.min(1, speed / 5) * 0.06 - 0.02;
-    this.gun.position.x = -this.kick * 0.12;
-    this.gun.rotation.z = m.reload > 0 ? 0.35 * Math.sin(Math.min(1, m.reload) * Math.PI) : 0;
-    this.torso.rotation.z = m.sprinting ? -0.16 : 0;
-    this.group.rotation.set(0, 0, 0);
-    if (this.pose > 0.01) { this.group.rotation.z = this.pose * 1.45; this.group.position.y = this.pose * 0.25; }
-    this.lampFace.material.color.setScalar(lampsOn && m.state === 'up' ? 4 : 0.12);
-    this.ring.rotation.y = -this.group.rotation.z;
-    this.ring.material.opacity = m.state === 'down' ? 0.55 + Math.sin(performance.now() / 130) * 0.35 : lead ? 0.75 : 0.22;
-    this.ring.scale.setScalar(m.state === 'down' ? 1.6 : lead ? 1.12 : 1);
-  }
-}
 
 // ---------------------------------------------------------------- harrows
 // A squat hopper, boot high and mostly mouth. The lower jaw juts past the upper,
@@ -176,6 +83,9 @@ function aim(out, at, dir, side) {
 // The far end of that limb, still unmirrored.
 const tip = (at, dir, len) => { const k = len / Math.hypot(...dir); return at.map((v, i) => v + dir[i] * k); };
 
+// Seconds a carcass lies there, and takes to sink.
+export const LIE = 18, SINK = 4;
+
 export class HarrowsView {
   constructor(max = 150, dead = 260) {
     this.max = max;
@@ -215,7 +125,8 @@ export class HarrowsView {
     this.dead = inst(limp.geometry(), cold, dead, false);
     this.front = inst(half(1), cold, this.CUT, false);
     this.back = inst(half(-1), cold, this.CUT, false);
-    this.fallen = { dead: 0, cut: 0 };
+    // One record per slot: where it lies, how long it has, whether it is scenery.
+    this.lying = { dead: { meshes: [this.dead], at: 0, slots: new Array(dead).fill(null) }, cut: { meshes: [this.front, this.back], at: 0, slots: new Array(this.CUT).fill(null) } };
 
     this.o = new THREE.Object3D();
     this.o.rotation.order = 'YXZ'; // heading, then roll about the spine
@@ -229,6 +140,7 @@ export class HarrowsView {
   }
 
   update(dt, sim, t) {
+    this.decay(dt);
     const { live, p, l, w, e, col } = this;
     const n = Math.min(this.max, sim.harrows.length);
     for (let i = 0; i < n; i++) {
@@ -279,24 +191,44 @@ export class HarrowsView {
     for (const m of Object.values(live)) { m.count = m.instanceMatrix.count > this.max ? n * 2 : n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
   }
 
-  // Carcasses stay, oldest replaced first. Most end up on their backs.
-  drop(x, y, a, size, cut, dir = 0) {
-    const { o } = this, r = Math.random, over = r() < 0.6;
-    const set = (mesh, i, ox, oz, tilt = 0) => {
-      o.position.set(x + ox, (over ? 0.27 : -0.05) * size, y + oz);
-      o.rotation.set((over ? Math.PI : 0) + (r() - 0.5) * 0.5 + tilt, -a, 0);
-      o.scale.setScalar(size);
+  // Most carcasses end up on their backs. They lie a while, then the ground takes
+  // them. `keep` is for the ones the story put there.
+  drop(x, y, a, size, cut, dir = 0, keep = false) {
+    const r = Math.random, over = r() < 0.6, pool = cut ? this.lying.cut : this.lying.dead, n = pool.slots.length;
+    let i = pool.at++ % n;
+    for (let k = 0; pool.slots[i]?.keep && k < n; k++) i = pool.at++ % n;
+    const lay = (ox, oz, tilt = 0) => ({ x: x + ox, y: (over ? 0.27 : -0.05) * size, z: y + oz, rx: (over ? Math.PI : 0) + (r() - 0.5) * 0.5 + tilt, ry: -a });
+    const d = 0.1 + r() * 0.16;
+    const poses = cut ? [lay(Math.cos(a) * d, Math.sin(a) * d), lay(-Math.cos(a) * d, -Math.sin(a) * d, 0.2)] : [lay(Math.cos(dir) * 0.3, Math.sin(dir) * 0.3)];
+    pool.slots[i] = { poses, size, keep, left: LIE + r() * 5 };
+    this.put(pool, i, 0);
+  }
+
+  // `gone` runs from 0, lying there, to 1, under the soil.
+  put(pool, i, gone) {
+    const { o } = this, c = pool.slots[i];
+    pool.meshes.forEach((mesh, k) => {
+      const q = c.poses[k];
+      o.position.set(q.x, q.y - gone * 0.42 * c.size, q.z);
+      o.rotation.set(q.rx, q.ry, 0);
+      o.scale.setScalar(gone >= 1 ? 0 : c.size * (1 - gone * 0.25));
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.count = Math.max(mesh.count, i + 1);
-    };
-    if (cut) {
-      const i = this.fallen.cut++ % this.CUT, d = 0.1 + r() * 0.16;
-      set(this.front, i, Math.cos(a) * d, Math.sin(a) * d);
-      set(this.back, i, -Math.cos(a) * d, -Math.sin(a) * d, 0.2);
-    } else set(this.dead, this.fallen.dead++ % this.DEAD, Math.cos(dir) * 0.3, Math.sin(dir) * 0.3);
+    });
   }
+
+  decay(dt) {
+    for (const pool of Object.values(this.lying)) pool.slots.forEach((c, i) => {
+      if (!c || c.keep || (c.left -= dt) > 0) return;
+      const gone = Math.min(1, -c.left / SINK);
+      this.put(pool, i, gone);
+      if (gone >= 1) pool.slots[i] = null;
+    });
+  }
+
+  carcasses() { return this.lying.dead.slots.filter(Boolean).length + this.lying.cut.slots.filter(Boolean).length; }
 }
 
 // ---------------------------------------------------------------- gleaners

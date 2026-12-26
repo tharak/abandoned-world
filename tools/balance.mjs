@@ -1,4 +1,5 @@
 // node tools/balance.mjs [seeds] [difficulty,...] [mission-id]
+// AS=2 plays one marine throughout; STAY=6 outlasts six waves before leaving.
 // Lets the test bot play every mission and prints win rates. One process per
 // mission and difficulty, a few at a time.
 import { fork } from 'node:child_process';
@@ -13,7 +14,7 @@ if (worker) {
   let won = 0, time = 0, downs = 0, cuts = 0;
   const fails = [];
   for (let seed = 1; seed <= Number(seeds); seed++) {
-    const { sim, cut } = play(m, { seed, difficulty: levels }, 600);
+    const { sim, cut } = play(m, { seed, difficulty: levels, as: process.env.AS ? Number(process.env.AS) : null, stay: Number(process.env.STAY ?? 0) }, 600);
     if (sim.over === 'won') won++; else fails.push(`${sim.over ?? 'timeout'}@${sim.stage + 1}`);
     time += sim.t; downs += sim.stats.downs; cuts += cut;
   }

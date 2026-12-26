@@ -65,11 +65,19 @@ export class Sound {
     const pan = Math.max(-0.8, Math.min(0.8, dx / 16)), near = Math.max(0, 1 - d / 34) ** 1.5;
     switch (e.type) {
       case 'shot':
-        if (!this.ready('shot' + (e.mine ? 'm' : e.index), 0.05)) return;
+        if (!this.ready('shot' + (e.mine ? 'm' : e.index), 0.045)) return;
         { const k = e.mine ? 1 : 0.34 * near;
-          this.hiss({ freq: 2600 + R() * 500, to: 420, q: 0.5, peak: 0.5 * k, tail: 0.085, pan });
-          this.tone({ freq: 190 + R() * 25, to: 52, type: 'triangle', peak: 0.55 * k, tail: 0.085, pan });
-          if (e.mine) this.hiss({ freq: 5200, q: 1.5, peak: 0.07, tail: 0.03, delay: 0.045 });
+          if (e.gun === 'revolver') { // a crack, a thump and a tail
+            this.hiss({ freq: 3400, to: 240, q: 0.4, peak: 0.85 * k, hold: 0.01, tail: 0.24, pan });
+            this.tone({ freq: 150, to: 34, type: 'triangle', peak: 0.9 * k, tail: 0.26, pan });
+          } else if (e.gun === 'minigun') { // short and dull, so a stream of them stays bearable
+            this.hiss({ freq: 1700 + R() * 300, to: 380, q: 0.6, peak: 0.34 * k, tail: 0.05, pan });
+            this.tone({ freq: 128 + R() * 12, to: 62, type: 'sawtooth', peak: 0.26 * k, tail: 0.05, pan, cut: 700 });
+          } else {
+            this.hiss({ freq: 3000 + R() * 500, to: 600, q: 0.6, peak: 0.42 * k, tail: 0.06, pan });
+            this.tone({ freq: 235 + R() * 25, to: 70, type: 'triangle', peak: 0.42 * k, tail: 0.06, pan });
+            if (e.mine) this.hiss({ freq: 5200, q: 1.5, peak: 0.06, tail: 0.03, delay: 0.04 });
+          }
           if (e.hit === 'harrow' && e.mine) this.hiss({ freq: 900, to: 260, q: 1.4, peak: 0.16, tail: 0.06, pan, delay: 0.02 }); }
         break;
       case 'kill':
@@ -101,7 +109,22 @@ export class Sound {
       case 'flare': this.hiss({ freq: 3600, to: 2300, q: 0.9, peak: 0.24 * near, hold: 0.5, tail: 1.6, pan }); break;
       case 'throw': this.hiss({ freq: 600, to: 1700, q: 1.2, peak: 0.12, tail: 0.18 }); break;
       case 'shove': this.hiss({ freq: 380, to: 120, q: 0.7, peak: 0.55, tail: 0.17 }); break;
-      case 'reload': if (e.index === ear.index) { this.click(0, 1500); this.click(0.55, 950); this.click(1.32, 1900); this.click(1.42, 1200); } break;
+      case 'slash': {
+        const k = e.mine ? 1 : 0.4 * near;
+        this.hiss({ freq: 1500, to: 5200, q: 2.2, peak: 0.3 * k, tail: 0.13, pan });
+        if (e.hits) { this.hiss({ freq: 2600, to: 420, q: 1.3, peak: 0.42 * k, tail: 0.1, pan, delay: 0.05 }); this.tone({ freq: 2350, to: 2100, type: 'triangle', peak: 0.06 * k, tail: 0.35, pan, delay: 0.05 }); }
+        break;
+      }
+      case 'spin': { const k = e.index === ear.index ? 1 : 0.4 * near; this.tone({ freq: 60, to: 330, type: 'sawtooth', peak: 0.13 * k, hold: 0.3, tail: 0.3, pan, cut: 1100 }); break; }
+      case 'brace': if (e.index === ear.index) { this.click(0, e.on ? 620 : 900); this.click(0.09, e.on ? 420 : 1300); if (e.on) this.tone({ freq: 95, to: 48, peak: 0.3, tail: 0.14 }); } break;
+      case 'made': this.click(0, 1700); this.click(0.08, 2300); break;
+      case 'wave': this.hiss({ freq: 90, to: 260, type: 'lowpass', peak: 0.6, hold: 0.9, tail: 1.3 }); this.tone({ freq: 58, to: 41, type: 'sawtooth', peak: 0.2, hold: 0.8, tail: 1.2, cut: 260 }); break;
+      case 'reload': if (e.index === ear.index) {
+        // The clicks fill the time each weapon takes.
+        if (e.gun === 'revolver') { this.click(0, 1300); for (let i = 0; i < 6; i++) this.click(0.35 + i * 0.2, 1500 + i * 60); this.click(1.78, 900); }
+        else if (e.gun === 'minigun') { this.click(0, 700); for (let i = 0; i < 14; i++) this.click(0.6 + i * 0.13, 1000 + (i % 2) * 260); this.click(2.75, 620); this.click(2.9, 480); }
+        else { this.click(0, 1500); this.click(0.5, 950); this.click(1.18, 1900); this.click(1.28, 1200); }
+      } break;
       case 'empty': this.click(0, 700); break;
       case 'lamps': this.click(0, e.on ? 2300 : 1100); this.tone({ freq: e.on ? 900 : 500, to: e.on ? 1100 : 300, peak: 0.04, tail: 0.08 }); break;
       case 'hold': case 'lead': this.tone({ freq: 640, peak: 0.07, tail: 0.06 }); this.tone({ freq: e.on === false ? 520 : 860, peak: 0.07, tail: 0.09, delay: 0.07 }); break;

@@ -2,7 +2,7 @@
 import { blankInput } from '../sim/sim.js';
 
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', KeyE: 'use' };
-const TAPS = { KeyG: 'grenade', KeyQ: 'flare', KeyF: 'lamps', KeyC: 'hold', KeyR: 'reload', Space: 'shove', Tab: 'next' };
+const TAPS = { Space: 'skill', KeyQ: 'skill', KeyG: 'skill', KeyF: 'lamps', KeyC: 'hold', KeyR: 'reload', Tab: 'next' };
 
 export class Input {
   constructor(canvas, touchRoot) {
@@ -33,8 +33,8 @@ export class Input {
       if (e.pointerType !== 'mouse') return;
       this.pointer.x = e.clientX; this.pointer.y = e.clientY;
       if (e.button === 0) this.held.fire = true;
-      if (e.button === 2) this.state.grenade = true;
-      if (e.button === 1) { this.state.flare = true; e.preventDefault(); }
+      if (e.button === 2) this.state.skill = true;
+      if (e.button === 1) { this.state.next = true; e.preventDefault(); }
     });
     addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 0) this.held.fire = false; });
     this.buildTouch();
@@ -57,8 +57,8 @@ export class Input {
 
   buildTouch() {
     const root = this.touchRoot;
-    root.innerHTML = `<div class="pads"><button data-tap="grenade">Bomb</button><button data-tap="flare">Flare</button><button data-tap="shove">Shove</button><button data-hold="use">Use</button></div>
-      <div class="pads left" style="top:62%"><button data-tap="lamps">Lamps</button><button data-tap="hold">Hold</button><button data-tap="next">Swap</button></div><button id="pausebtn" aria-label="Pause">II</button>`;
+    root.innerHTML = `<div class="pads"><button data-tap="skill" id="skillbtn">Flare</button><button data-hold="use">Use</button></div>
+      <div class="pads left"><button data-tap="lamps">Lamps</button><button data-tap="hold">Hold</button></div><button id="pausebtn" aria-label="Pause">II</button>`;
     root.querySelector('#pausebtn').addEventListener('click', () => this.onPause());
     root.querySelectorAll('[data-tap]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.state[b.dataset.tap] = true; }));
     root.querySelectorAll('[data-hold]').forEach((b) => {
@@ -68,6 +68,9 @@ export class Input {
     root.addEventListener('contextmenu', (e) => e.preventDefault());
     root.addEventListener('pointerdown', (e) => {
       if (e.target !== root) return;
+      // The names on the left are buttons too: tap one to become them.
+      const pick = [...document.querySelectorAll('.mate')].findIndex((m) => { const r = m.getBoundingClientRect(); return e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2; });
+      if (pick >= 0) { this.state.swap = pick; return; }
       const side = e.clientX < innerWidth / 2 ? 'move' : 'aim';
       if (this.sticks[side]) return;
       const node = document.createElement('div');
@@ -128,9 +131,7 @@ export class Input {
       if (Math.hypot(ax[2] ?? 0, ax[3] ?? 0) > 0.25) this.aimAt(s, sim.leader, ax[2], ax[3], engine);
       else { const at = engine.toScreen(sim.leader.x + Math.cos(sim.leader.a) * 7, sim.leader.y + Math.sin(sim.leader.a) * 7, 0.9); this.pointer.x = at.x; this.pointer.y = at.y; }
       s.fire = on(7); s.sprint = on(6) || on(10); s.use = on(2);
-      if (hit(5)) s.grenade = true;
-      if (hit(4)) s.flare = true;
-      if (hit(1) || hit(11)) s.shove = true;
+      if (hit(5) || hit(4) || hit(1) || hit(11)) s.skill = true;
       if (hit(3)) s.lamps = true;
       if (hit(0)) s.reload = true;
       if (hit(12)) s.hold = true;

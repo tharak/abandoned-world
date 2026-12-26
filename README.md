@@ -20,13 +20,31 @@ Then open http://localhost:8080. You need Node 20 or newer and nothing else: the
 |---|---|---|---|
 | Move, aim | WASD, mouse | Sticks | Drag left half, drag right half |
 | Fire | Left button | Right trigger | Push the right stick out |
-| Grenade, flare | G or right button, Q | Right and left bumper | Bomb, Flare |
+| Special: flare, bomb, brace or shove | Right button or Space | Either bumper, B | Named button |
 | Lamps on or off | F | Y | Lamps |
-| Shove | Space | B | Shove |
 | Use, revive, set charge | Hold E | Hold X | Hold Use |
 | Squad holds or follows | C | D-pad up | Hold |
-| Switch marine | 1 to 4, Tab | D-pad sideways | Swap |
+| Switch marine | 1 to 4, Tab | D-pad sideways | Tap a name |
 | Sprint, reload | Shift, R | Left trigger, A | Push the left stick to its edge |
+
+## The squad
+
+You steer one marine and the other three fight beside you with their own weapons. Switch at any time: each is good at something the others are not.
+
+![The four marines](docs/squad.jpg)
+
+| Marine | Carries | Good for |
+|---|---|---|
+| **Okafor**, scout | Submachine gun, flares | Fighting on the move, and dragging the swarm somewhere else |
+| **Brandt**, demolition | Revolver, bombs | One round goes through three in a line. Bombs for packs, and charges set three times as fast |
+| **Yun**, heavy | Minigun | Holding ground. Slow to spin up and to carry. Bracing steadies the gun and takes nearly half off the hurt, but roots Yun to the spot |
+| **Vale**, samurai | Sword, shove | Close quarters and quiet work. No ammunition, no noise, fast on foot |
+
+Bombs and flares are remade slowly, up to two of each. Your squad uses its own weapons but leaves bombs and flares to you.
+
+## Getting out
+
+You cannot win by killing everything. Every mission ends with a way out, and once it is open you decide when to take it. Waves keep coming, each larger than the last, until you do. Every wave you outlast pays more salvage, and closing burrows thins the next one. Stay too long and nobody leaves.
 
 ## How it works
 
@@ -45,7 +63,7 @@ So the lamp key matters most: lamps on lets you see, lamps off hides you from th
 
 **Gleaners.** An ancient people, tiny and asleep in glass, kept alive for ever by the tall machines that carry them. Nearly invisible until a lamp or a flare finds them. They came for the harrows and will not touch you unless you attack them. A stray round earns a warning. Keep shooting, and every gleaner nearby fights back, and two cuts will drop a marine.
 
-![Gleaners caught in the light at the quarry](docs/gleaner.jpg)
+![Gleaners caught in the light at the works](docs/gleaner.jpg)
 
 **The ending.** There is power to raise one lift at Highfield. One holds the last 412 people of Fallow, the other the harvest that 900,000 people elsewhere are waiting for. The player chooses, and each choice has its own ending.
 

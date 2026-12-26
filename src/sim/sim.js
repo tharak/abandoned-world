@@ -19,7 +19,7 @@ const HOP = { flight: 0.34, rest: [0.11, 0.21] }; // seconds in the air, seconds
 const BODY = 0.26; // harrow radius
 const PATIENCE = 60; // damage a gleaner forgives before it fights back
 const GRUDGE = 10; // seconds it stays angry after the last attack
-const PACK = 1.65; // small animals, so more of them
+const PACK = 2.3; // small animals, so more of them
 
 export const DIFFICULTY = {
   recruit: { name: 'Recruit', hurt: 0.55, tough: 0.85, count: 0.75 },
@@ -27,12 +27,24 @@ export const DIFFICULTY = {
   veteran: { name: 'Veteran', hurt: 1.2, tough: 1.1, count: 1.12 },
 };
 
+// Four people, four jobs. `skill` is what their one special button does.
 export const SQUAD = [
-  { id: 'okafor', name: 'Okafor', rank: 'Sergeant', color: 0xffc46b },
-  { id: 'brandt', name: 'Brandt', rank: 'Corporal', color: 0xff7d5c },
-  { id: 'yun', name: 'Yun', rank: 'Private', color: 0x7fe0c3 },
-  { id: 'vale', name: 'Vale', rank: 'Private', color: 0xb9a5ff },
+  { id: 'okafor', name: 'Okafor', rank: 'Sergeant', color: 0xffc46b, role: 'Scout', weapon: 'smg', skill: 'flare' },
+  { id: 'brandt', name: 'Brandt', rank: 'Corporal', color: 0xff7d5c, role: 'Demolition', weapon: 'revolver', skill: 'bomb' },
+  { id: 'yun', name: 'Yun', rank: 'Private', color: 0x7fe0c3, role: 'Heavy', weapon: 'minigun', skill: 'brace', pace: 0.88 },
+  { id: 'vale', name: 'Vale', rank: 'Private', color: 0xb9a5ff, role: 'Samurai', weapon: 'sword', skill: 'shove', pace: 1.12, armour: 0.75 },
 ];
+
+// gap: seconds between shots. spread: resting, and added by a hot barrel.
+// pace: walking speed while firing, against a plain walk.
+// slow: how much longer a squadmate waits between shots than the player does.
+export const WEAPONS = {
+  smg: { name: 'Submachine gun', mag: 45, reload: 1.4, gap: 0.083, dmg: 8.6, spread: [0.022, 0.05], heat: 0.1, pace: 1, pierce: 1, noise: 15 },
+  revolver: { name: 'Revolver', mag: 6, reload: 1.9, gap: 0.42, dmg: 84, spread: [0.006, 0.02], heat: 0.4, pace: 0.9, pierce: 3, noise: 20, slow: 2.4 },
+  minigun: { name: 'Minigun', mag: 200, reload: 3.2, gap: 0.05, dmg: 8.4, spread: [0.05, 0.05], heat: 0.04, pace: 0.55, pierce: 1, noise: 22, spin: 0.5, slow: 1.7 },
+  sword: { name: 'Sword', mag: 0, gap: 0.38, dmg: 72, reach: 2.7, arc: 1.15, pace: 1.1, noise: 0, slow: 2.4 },
+};
+const RESTOCK = 20; // seconds to make a new bomb or flare, up to two
 
 const SLOTS = [[-1.7, -1.6], [-1.7, 1.6], [-3.1, 0]];
 const TAU = Math.PI * 2;
@@ -49,7 +61,7 @@ export const blankInput = () => ({
   mx: 0, my: 0, // move, length 0..1
   aim: null, // {x, y} world point, or null to face the way you walk
   fire: false, sprint: false, use: false,
-  grenade: false, flare: false, shove: false, reload: false, // one-shot
+  skill: false, reload: false, // one-shot; the skill is whatever the leader does
   lamps: false, hold: false, swap: -1, next: false, // one-shot
 });
 
@@ -85,9 +97,10 @@ export class Sim {
     this.lampsOn = true;
     this.holding = false;
     this.meter = null; // {label, value 0..1}
+    this.press = null; // the endless waves, once they start
     this.prompt = null;
     this.loud = -9; // last time the player fired
-    this.stats = { kills: 0, gleaners: 0, shots: 0, hits: 0, downs: 0, parts: 0, time: 0 };
+    this.stats = { kills: 0, gleaners: 0, shots: 0, hits: 0, downs: 0, parts: 0, time: 0, waves: 0 };
 
     this.flowMarines = new Flow(this.map);
     this.flowLeader = new Flow(this.map);
@@ -137,19 +150,19 @@ export class Sim {
       const off = i === 0 ? [0, 0] : SLOTS[i - 1];
       const m = {
         kind: 'marine', id: this.nextId++, who, index: i, x: x + off[0], y: y + off[1], a: 0, vx: 0, vy: 0, step: 0,
-        hp, max: hp, state: 'up', bleed: 0, revive: 0, ammo: this.magazine(), reload: 0, cool: 0, heat: 0,
+        hp, max: hp, state: 'up', bleed: 0, revive: 0, ammo: this.magazine(who), reload: 0, spin: 0, trigger: false, braced: false, side: 1, swing: 0, cool: 0, heat: 0,
         stamina: 1, sprinting: false, hurt: 0, quiet: 9, shove: 0, look: 0, burst: 0, stuck: 0, kills: 0, medic: null,
       };
       moveCircle(this.map, m, 0, 0, 0.42);
       this.marines.push(m);
     });
     this.lead = 0;
-    this.nades = 2 + this.up.pouch;
-    this.flareCount = 2 + this.up.pouch;
+    this.nades = this.flareCount = 2 + this.up.pouch;
+    this.craft = { bomb: 0, flare: 0 };
     this.heading = 0;
   }
 
-  magazine() { return 40 + this.up.mag * 10; }
+  magazine(who = this.leader.who) { return Math.round(WEAPONS[who.weapon].mag * (1 + this.up.mag * 0.2)); }
   lampReach() { return 14 * (1 + this.up.lamp * 0.14); }
 
   addHarrow(x, y, o = {}) {
@@ -180,11 +193,41 @@ export class Sim {
 
   // A hunting group that digs up over `over` seconds from any of `points`.
   wave(points, n, over = 3) {
-    const total = Math.max(1, Math.round(n * this.level.count));
+    const total = Math.min(Math.max(1, Math.round(n * this.level.count)), MAX_HARROWS - this.harrowsLeft());
     for (let i = 0; i < total; i++) {
       const [x, y] = points[i % points.length];
       this.queue.push({ at: this.t + (i / total) * over, x, y, o: { erupt: true, aware: true } });
     }
+  }
+
+  // The swarm never runs out. Waves keep coming, each larger than the last,
+  // until the squad leaves. Closing burrows thins them.
+  siege({ first = 8, size = 5, from = null } = {}) {
+    if (!this.press) { this.press = { wave: 0, clock: first, size, from }; return; }
+    Object.assign(this.press, { size: Math.max(size, this.press.size), from, clock: Math.min(first, this.press.clock) });
+  }
+
+  stepSiege(dt) {
+    const p = this.press;
+    if (!p || (p.clock -= dt) > 0) return;
+    p.clock = Math.max(9, 18 - p.wave);
+    this.stats.waves = p.wave; // outlasted, and paid for
+    this.stats.parts += 3 * p.wave;
+    p.wave++;
+    const open = this.burrows.length ? 0.4 + (0.6 * this.burrows.filter((b) => b.alive).length) / this.burrows.length : 1;
+    this.wave(p.from ?? this.breaches(3), (p.size + p.wave * 2.4 + p.wave ** 2 * 0.15) * open, 4);
+    this.emit('wave', { n: p.wave });
+  }
+
+  // Places round the squad where harrows can dig up and walk in from.
+  breaches(n) {
+    const l = this.leader, out = [];
+    for (let i = 0; i < 80 && out.length < n; i++) {
+      const a = this.rng() * TAU, d = this.rng.range(13, 20), x = l.x + Math.cos(a) * d, y = l.y + Math.sin(a) * d;
+      if (this.map.free(x, y, 0.6) && this.flowLeader.distance(x, y) < 45 && !this.near(x, y, 10)) out.push([x, y]);
+    }
+    if (!out.length) { const q = this.openNear(l.x, l.y, 12); out.push([q.x, q.y]); }
+    return out;
   }
 
   openNear(x, y, r) {
@@ -200,7 +243,7 @@ export class Sim {
     const b = { id: this.nextId++, x, y, hp: 540, alive: true, rate: o.rate ?? 4, cap: o.cap ?? 9, clock: this.rng.range(1, 3), wake: o.wake ?? 24, awake: false };
     this.burrows.push(b);
     b.use = this.addUse(x, y, {
-      label: 'Set the charge', time: 1.8, r: 2.9,
+      label: 'Set the charge', time: 2.4, r: 2.9, expert: 'bomb',
       done: () => {
         this.emit('armed', { x, y });
         this.say(this.leader.who.id, 'Charge set. Back off!');
@@ -213,6 +256,7 @@ export class Sim {
   collapse(b) {
     if (!b.alive) return;
     b.alive = false;
+    this.stats.parts += 40;
     b.use.on = false;
     this.emit('collapse', { x: b.x, y: b.y });
   }
@@ -271,8 +315,10 @@ export class Sim {
     this.command(input);
     for (const m of this.marines) this.stepMarine(m, dt, input);
     this.stepUses(dt, input);
+    this.restock(dt);
     this.stepThrown(dt);
     this.stepBurrows(dt);
+    this.stepSiege(dt);
     this.stepQueue();
     this.crowd();
     for (const h of this.harrows) this.stepHarrow(h, dt);
@@ -317,12 +363,26 @@ export class Sim {
     }
     const m = this.leader;
     if (m.state !== 'up') return;
-    if (input.grenade) this.throwThing(m, input, 'grenade');
-    if (input.flare) this.throwThing(m, input, 'flare');
-    if (input.shove) this.shoveFrom(m);
+    if (input.skill) this.useSkill(m, input);
     if (input.reload && m.reload <= 0 && m.ammo < this.magazine()) this.startReload(m);
-    input.grenade = input.flare = input.shove = input.reload = input.lamps = input.hold = input.next = false;
+    input.skill = input.reload = input.lamps = input.hold = input.next = false;
     input.swap = -1;
+  }
+
+  useSkill(m, input) {
+    const { skill } = m.who;
+    if (skill === 'bomb') this.throwThing(m, input, 'grenade');
+    else if (skill === 'flare') this.throwThing(m, input, 'flare');
+    else if (skill === 'shove') this.shoveFrom(m);
+    else this.brace(m, !m.braced);
+  }
+
+  // Yun plants the gun: tighter fire, always spun up, harder to hurt, rooted.
+  brace(m, on) {
+    if (m.braced === on) return;
+    m.braced = on;
+    m.planted = 0;
+    this.emit('brace', { index: m.index, x: m.x, y: m.y, on });
   }
 
   setLead(i) {
@@ -336,6 +396,16 @@ export class Sim {
     const old = this.leader;
     const next = this.up_().sort((a, b) => dist(a, old) - dist(b, old))[0];
     if (next) this.setLead(next.index);
+  }
+
+  // Brandt and Okafor make their own supplies, if slowly.
+  restock(dt) {
+    for (const [skill, what] of [['bomb', 'nades'], ['flare', 'flareCount']]) {
+      const maker = this.marines.find((m) => m.who.skill === skill);
+      if (this[what] >= 2 || maker.state !== 'up') { this.craft[skill] = 0; continue; }
+      this.craft[skill] += dt / RESTOCK;
+      if (this.craft[skill] >= 1) { this.craft[skill] = 0; this[what]++; this.emit('made', { skill, index: maker.index }); }
+    }
   }
 
   // ---------------------------------------------------------------- marines
@@ -354,12 +424,20 @@ export class Sim {
     m.heat = Math.max(0, m.heat - dt * 2.2);
     if (m.reload > 0) {
       m.reload -= dt;
-      if (m.reload <= 0) { m.ammo = this.magazine(); this.emit('reloaded', { index: m.index }); }
+      if (m.reload <= 0) { m.ammo = this.magazine(m.who); this.emit('reloaded', { index: m.index }); }
     }
     const cap = 45 + this.up.medic * 15;
     if (m.quiet > 5 && m.hp < cap) m.hp = Math.min(cap, m.hp + dt * (4 + this.up.medic * 2));
+    m.swing = Math.max(0, m.swing - dt / 0.26);
+    m.trigger = false;
     if (m === this.leader) this.driveLeader(m, dt, input);
     else this.driveMate(m, dt);
+    const { spin } = WEAPONS[m.who.weapon];
+    if (spin) {
+      const turning = m.reload <= 0 && (m.trigger || m.braced);
+      if (turning && m.spin === 0) this.emit('spin', { index: m.index, x: m.x, y: m.y });
+      m.spin = clamp(m.spin + (turning ? dt / spin : -dt / 0.7), 0, 1);
+    }
     m.step += Math.hypot(m.vx, m.vy) * dt;
   }
 
@@ -374,18 +452,24 @@ export class Sim {
     let l = Math.hypot(input.mx, input.my);
     const mx = l > 1 ? input.mx / l : input.mx, my = l > 1 ? input.my / l : input.my;
     l = Math.min(1, l);
-    m.sprinting = input.sprint && l > 0.3 && m.stamina > 0.02 && !input.fire;
+    m.sprinting = input.sprint && l > 0.3 && m.stamina > 0.02 && (!input.fire || m.who.weapon === 'sword');
     m.stamina = clamp(m.stamina + (m.sprinting ? -dt / 3.2 : dt / 4.5), 0, 1);
-    const speed = m.sprinting ? PACE.sprint : input.fire ? PACE.firing : PACE.walk;
+    const w = WEAPONS[m.who.weapon];
+    if (m.braced) {
+      // Get up once the player clearly means to move.
+      m.planted = l > 0.3 ? m.planted + dt : 0;
+      if (m.planted > 0.18) this.brace(m, false);
+    }
+    const speed = m.braced ? 0 : (m.sprinting ? PACE.sprint : input.fire ? PACE.walk * w.pace : PACE.walk) * (m.who.pace ?? 1);
     this.walk(m, mx * speed, my * speed, dt);
     if (l > 0.2) this.heading += turnTo(this.heading, Math.atan2(my, mx)) * Math.min(1, dt * 3);
     let want = m.a;
     if (input.aim) want = Math.atan2(input.aim.y - m.y, input.aim.x - m.x);
     else if (l > 0.2) want = Math.atan2(my, mx);
     m.a += turnTo(m.a, want) * Math.min(1, dt * 22);
-    if (input.fire && !m.sprinting) {
-      this.loud = this.t;
-      this.tryFire(m, 0.02 + m.heat * 0.05, 1);
+    if (input.fire && (w.reach || !m.sprinting)) {
+      if (!w.reach) this.loud = this.t; // a blade gives nothing away
+      this.attack(m, 1);
     }
   }
 
@@ -395,13 +479,20 @@ export class Sim {
     const down = this.marines.find((d) => d.state === 'down' && (!d.medic || d.medic === m || d.medic.state !== 'up' || d.medic === lead)
       && dist(d, m) < 16 && this.closestTo(d) === m);
     const foe = this.pickTarget(m);
+    const blade = m.who.weapon === 'sword', home = this.holding ? { x: m.postX ?? m.x, y: m.postY ?? m.y } : lead;
+    // Weapons free with the lamps on, or once the player has made a noise.
+    const free = this.lampsOn || this.t - this.loud < 3 || (foe && (foe.aware || foe.kind === 'gleaner' || dist(foe, m) < 4));
+    // The blade steps out to meet what is closing in, but never strays far.
+    const meet = blade && foe && free && !down && dist(foe, home) < (this.holding ? 4.5 : 6.5);
     let gx, gy, stop = 0.35;
     if (down && (!foe || dist(foe, m) > 5)) {
       down.medic = m;
       gx = down.x; gy = down.y; stop = 1.1;
       if (dist(m, down) < 1.4) this.help(down, dt * 0.8);
+    } else if (meet) {
+      gx = foe.x; gy = foe.y; stop = 1.4;
     } else if (this.holding) {
-      gx = m.postX ?? m.x; gy = m.postY ?? m.y;
+      gx = home.x; gy = home.y;
     } else {
       const slot = SLOTS[(m.index - this.lead + 4) % 4 - 1];
       const c = Math.cos(this.heading), s = Math.sin(this.heading);
@@ -414,11 +505,11 @@ export class Sim {
     if (gap > stop) {
       const straight = walksTo(this.map, m, { x: gx, y: gy });
       const way = straight ? { x: (gx - m.x) / gap, y: (gy - m.y) / gap } : down || this.holding ? null : this.flowLeader.dir(m.x, m.y);
-      const sp = gap > 7 ? PACE.sprint * 1.08 : gap > 3 ? PACE.regroup : Math.min(PACE.walk, 1.2 + gap * 2);
+      const sp = meet ? PACE.regroup * 1.1 : gap > 7 ? PACE.sprint * 1.08 : gap > 3 ? PACE.regroup : Math.min(PACE.walk, 1.2 + gap * 2);
       if (way) { wx = way.x * sp; wy = way.y * sp; }
     }
     // Give ground to anything biting, and keep out of each other's boots.
-    if (foe && dist(foe, m) < 2.6 && !down) {
+    if (foe && dist(foe, m) < 2.6 && !down && !blade) {
       const d = dist(foe, m) || 1;
       wx += ((m.x - foe.x) / d) * 2.4; wy += ((m.y - foe.y) / d) * 2.4;
     }
@@ -427,20 +518,27 @@ export class Sim {
       const d = dist(o, m);
       if (d < 1.1 && d > 0.01) { wx += ((m.x - o.x) / d) * 2.4; wy += ((m.y - o.y) / d) * 2.4; }
     }
+    if (m.who.skill === 'brace') this.brace(m, this.holding && gap < 0.6 && !down);
+    if (m.braced) wx = wy = 0;
     this.walk(m, wx, wy, dt, 10);
     // Left behind, with nothing going on: catch up off screen.
     m.stuck = !this.holding && dist(m, lead) > 24 ? m.stuck + dt : 0;
     if (m.stuck > 3 && !foe) { const p = this.openNear(lead.x, lead.y, 2.5); m.x = p.x; m.y = p.y; m.stuck = 0; }
 
-    const free = this.lampsOn || this.t - this.loud < 3 || (foe && (foe.aware || foe.kind === 'gleaner' || dist(foe, m) < 4));
     if (foe && free) {
-      const lead_ = dist(foe, m) / 90;
-      const want = Math.atan2(foe.y + foe.vy * lead_ - m.y, foe.x + foe.vx * lead_ - m.x);
+      const d = dist(foe, m), ahead = blade ? 0 : d / 90;
+      const want = Math.atan2(foe.y + foe.vy * ahead - m.y, foe.x + foe.vx * ahead - m.x);
       const off = turnTo(m.a, want);
       m.a += clamp(off, -dt * 10, dt * 10);
-      if (Math.abs(off) < 0.14) {
+      if (blade) {
+        if (d < WEAPONS.sword.reach * 0.95 && Math.abs(off) < 0.6) this.attack(m, 0.75);
+        if (m.shove <= 0 && this.harrows.filter((h) => h.rise <= 0 && dist(h, m) < 2.2).length >= 3) this.shoveFrom(m);
+      } else if (m.who.weapon === 'minigun') {
+        m.trigger = true;
+        if (Math.abs(off) < 0.2) this.attack(m, 0.6);
+      } else if (Math.abs(off) < 0.14) {
         m.burst += dt;
-        if (m.burst % 0.95 < 0.62) this.tryFire(m, 0.07, 0.6);
+        if (m.burst % 0.95 < 0.62) this.attack(m, 0.6);
       }
     } else {
       // Nothing to shoot: sweep the lamp over a share of the dark.
@@ -451,7 +549,7 @@ export class Sim {
         m.scan = this.heading + side + this.rng.range(-0.6, 0.6);
       }
       m.a += clamp(turnTo(m.a, m.scan ?? 0), -dt * 3, dt * 3);
-      if (m.ammo < this.magazine() * 0.4 && m.reload <= 0) this.startReload(m);
+      if (m.ammo < this.magazine(m.who) * 0.4 && m.reload <= 0) this.startReload(m);
     }
   }
 
@@ -477,50 +575,90 @@ export class Sim {
     return best;
   }
 
-  startReload(m) { m.reload = 1.55; this.emit('reload', { index: m.index }); }
+  startReload(m) { m.reload = WEAPONS[m.who.weapon].reload; this.emit('reload', { index: m.index, gun: m.who.weapon }); }
 
-  tryFire(m, spread, power) {
-    if (m.cool > 0 || m.reload > 0) return;
+  // `power` is 1 for the player and less for the rest of the squad.
+  attack(m, power) {
+    m.trigger = true;
+    if (WEAPONS[m.who.weapon].reach) this.slash(m, power);
+    else this.tryFire(m, power);
+  }
+
+  tryFire(m, power = 1, still = false) {
+    const w = WEAPONS[m.who.weapon];
+    if (m.cool > 1e-6 || m.reload > 0) return;
     if (m.ammo <= 0) { this.startReload(m); return; }
-    m.cool = 0.108;
+    if (w.spin && m.spin < 1) return;
+    const { rng, map } = this, mine = m === this.leader, pierce = mine ? w.pierce : Math.min(2, w.pierce);
+    m.cool = w.gap * (mine ? 1 : w.slow ?? 1);
     m.ammo--;
-    m.heat = Math.min(1, m.heat + 0.12);
-    const { rng, map } = this;
+    m.heat = Math.min(1, m.heat + w.heat);
+    const spread = still ? 0 : (w.spread[0] + m.heat * w.spread[1] + (mine ? 0 : 0.045)) * (m.braced ? 0.45 : 1);
     const a = m.a + (rng() + rng() - 1) * spread;
     const x0 = m.x + Math.cos(m.a) * 0.75 - Math.sin(m.a) * 0.22, y0 = m.y + Math.sin(m.a) * 0.75 + Math.cos(m.a) * 0.22;
     const RANGE = 24;
     const dx = Math.cos(a), dy = Math.sin(a);
-    let reach = castRay(map, m.x, m.y, m.x + dx * RANGE, m.y + dy * RANGE, HIGH) * RANGE, hit = null;
+    const wall = castRay(map, m.x, m.y, m.x + dx * RANGE, m.y + dy * RANGE, HIGH) * RANGE, struck = [];
     const test = (e, r) => {
       const ex = e.x - m.x, ey = e.y - m.y;
       const along = ex * dx + ey * dy;
-      if (along < 0 || along > reach + r) return;
-      if (Math.abs(ex * dy - ey * dx) < r) { reach = along; hit = e; }
+      if (along >= 0 && along <= wall + r && Math.abs(ex * dy - ey * dx) < r) struck.push({ e, along: Math.min(along, wall) });
     };
     for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.45);
     // The squad never hits one that is not a threat. The player can.
-    if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm && (m === this.leader || g.angry > 0)) test(g, 0.55);
-    const x1 = m.x + dx * reach, y1 = m.y + dy * reach;
-    const mine = m === this.leader;
-    if (mine) { this.stats.shots++; if (hit) this.stats.hits++; }
-    this.emit('shot', { x: x0, y: y0, x1, y1, hit: hit?.kind ?? (reach < RANGE - 0.1 ? 'wall' : null), mine, index: m.index });
-    if (m.ammo % 3 === 0) this.noise(m.x, m.y, 17);
-    const dmg = 11 * (1 + this.up.rifle * 0.15) * power;
-    if (hit?.kind === 'harrow') this.hurtHarrow(hit, dmg, a, m);
-    else if (hit) this.hurtGleaner(hit, dmg, m, mine ? dmg : 0);
+    if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm && (mine || g.angry > 0)) test(g, 0.55);
+    struck.sort((p, q) => p.along - q.along);
+    // A round stops in its last victim. Only the revolver has more than one.
+    const n = struck.findIndex((q) => q.e.kind === 'gleaner'), hits = struck.slice(0, n < 0 ? pierce : Math.min(pierce, n + 1));
+    const last = hits.length === pierce || hits.at(-1)?.e.kind === 'gleaner' ? hits.at(-1) : null, reach = last ? last.along : wall;
+    if (mine) { this.stats.shots++; if (hits.length) this.stats.hits++; }
+    this.emit('shot', { x: x0, y: y0, x1: m.x + dx * reach, y1: m.y + dy * reach, hit: last?.e.kind ?? (wall < RANGE - 0.1 ? 'wall' : null), struck: hits.length > 0, mine, index: m.index, gun: m.who.weapon });
+    if (w.gap > 0.2 || m.ammo % 3 === 0) this.noise(m.x, m.y, w.noise);
+    const dmg = w.dmg * (1 + this.up.rifle * 0.15) * power;
+    for (const { e } of hits) {
+      if (e.kind === 'harrow') this.hurtHarrow(e, dmg, a, m);
+      else this.hurtGleaner(e, Math.min(dmg, 26), m, mine ? Math.min(dmg, 22) : 0); // one heavy round is still one stray round
+    }
     if (m.ammo <= 0) this.startReload(m);
+  }
+
+  // A wide cut. No ammunition and no noise: what it kills never warns the rest.
+  slash(m, power) {
+    if (m.cool > 0) return;
+    const w = WEAPONS.sword, mine = m === this.leader, dmg = w.dmg * (1 + this.up.rifle * 0.15) * power;
+    m.cool = w.gap * (mine ? 1 : w.slow);
+    m.side = -m.side;
+    m.swing = 1;
+    let hits = 0;
+    for (const h of this.harrows) {
+      const d = dist(h, m);
+      if (h.hp <= 0 || h.rise > 0.4 || d > w.reach + 0.2) continue;
+      const a = Math.atan2(h.y - m.y, h.x - m.x);
+      if (d > 0.6 && Math.abs(turnTo(m.a, a)) > w.arc) continue;
+      if (!sees(this.map, m, h)) continue;
+      hits++;
+      this.hurtHarrow(h, dmg, a, m);
+    }
+    if (!this.truce) for (const g of this.gleaners) {
+      if (g.hp <= 0 || g.calm || dist(g, m) > w.reach + 0.4 || !(mine || g.angry > 0)) continue;
+      // A peaceful one is only cut by a player facing straight at it.
+      if (Math.abs(turnTo(m.a, Math.atan2(g.y - m.y, g.x - m.x))) > (g.angry > 0 ? w.arc : 0.4)) continue;
+      hits++;
+      this.hurtGleaner(g, Math.min(dmg, 34), m, mine ? 25 : 0);
+    }
+    this.emit('slash', { x: m.x, y: m.y, a: m.a, side: m.side, index: m.index, hits, mine });
   }
 
   shoveFrom(m) {
     if (m.shove > 0) return;
-    m.shove = 1.3;
+    m.shove = 1.2;
     this.emit('shove', { x: m.x, y: m.y, a: m.a });
     for (const h of this.harrows) {
       const d = dist(h, m);
-      if (d > 2.7 || h.rise > 0) continue;
+      if (d > 3.4 || h.rise > 0) continue;
       const a = Math.atan2(h.y - m.y, h.x - m.x);
-      if (Math.abs(turnTo(m.a, a)) > 1.5) continue;
-      h.vx = Math.cos(a) * 15; h.vy = Math.sin(a) * 15; h.stun = 0.55; h.lunge = h.air = 0;
+      if (d > 0.8 && Math.abs(turnTo(m.a, a)) > 1.7) continue;
+      h.vx = Math.cos(a) * 18; h.vy = Math.sin(a) * 18; h.stun = 0.8; h.lunge = h.air = 0;
       this.hurtHarrow(h, 9, a, m);
     }
     if (!this.truce) for (const g of this.gleaners)
@@ -568,7 +706,7 @@ export class Sim {
     this.noise(x, y, 26);
     for (const h of this.harrows) {
       const d = Math.hypot(h.x - x, h.y - y);
-      if (d < r + 0.5) { const a = Math.atan2(h.y - y, h.x - x); h.vx += Math.cos(a) * 9; h.vy += Math.sin(a) * 9; this.hurtHarrow(h, dmg * (1.15 - d / r * 0.6), a, this.leader); }
+      if (d < r + 0.5) { const a = Math.atan2(h.y - y, h.x - x); h.vx += Math.cos(a) * 9; h.vy += Math.sin(a) * 9; this.hurtHarrow(h, dmg * (1.15 - d / r * 0.6), a, this.bomber()); }
     }
     if (!this.truce) for (const g of this.gleaners) {
       const d = dist(g, { x, y });
@@ -577,6 +715,8 @@ export class Sim {
     for (const b of this.burrows) if (b.alive && Math.hypot(b.x - x, b.y - y) < r) { b.hp -= dmg * 1.25; if (b.hp <= 0) this.collapse(b); }
   }
 
+  bomber() { return this.marines.find((m) => m.who.skill === 'bomb'); }
+
   noise(x, y, r) {
     for (const h of this.harrows) if (!h.aware && !h.flee && Math.hypot(h.x - x, h.y - y) < r) h.aware = true;
     for (const b of this.burrows) if (b.alive && Math.hypot(b.x - x, b.y - y) < b.wake) b.awake = true;
@@ -584,7 +724,7 @@ export class Sim {
 
   hurtMarine(m, dmg, from) {
     if (m.state !== 'up') return;
-    dmg *= this.level.hurt * (1 - this.up.plate * 0.12) * (m === this.leader ? 1 : 0.65);
+    dmg *= this.level.hurt * (1 - this.up.plate * 0.12) * (m === this.leader ? 1 : 0.65) * (m.who.armour ?? 1) * (m.braced ? 0.55 : 1);
     m.hp -= dmg;
     m.hurt = 1;
     m.quiet = 0;
@@ -596,7 +736,8 @@ export class Sim {
     m.revive = 0;
     m.medic = null;
     m.vx = m.vy = 0;
-    m.reload = 0;
+    m.reload = m.spin = m.swing = 0;
+    this.brace(m, false);
     this.stats.downs++;
     this.emit('down', { index: m.index, x: m.x, y: m.y });
     if (m === this.leader) this.promote();
@@ -610,7 +751,7 @@ export class Sim {
     d.hp = 45 + this.up.medic * 12;
     d.quiet = 0;
     d.medic = null;
-    d.ammo = this.magazine();
+    d.ammo = this.magazine(d.who);
     this.emit('revived', { index: d.index });
   }
 
@@ -632,7 +773,7 @@ export class Sim {
     for (const u of this.uses) if (u !== best || !input.use) u.value = Math.max(0, u.value - dt * 0.8);
     if (!best) return;
     if (input.use) {
-      best.value += dt / best.time;
+      best.value += (dt / best.time) * (best.expert === m.who.skill ? 3 : 1);
       if (best.value >= 1) { best.on = false; best.used = true; this.emit('used', { x: best.x, y: best.y, label: best.label }); best.done?.(this); return; }
     }
     this.prompt = { label: best.label, value: best.value, x: best.x, y: best.y };

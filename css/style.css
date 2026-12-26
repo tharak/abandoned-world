@@ -131,6 +131,15 @@ h1, h2, h3, p { margin: 0; }
 .kit .row { display: flex; gap: 20px; justify-content: flex-end; margin-top: 12px; font-size: 21px; }
 .kit .row b { font-weight: 600; font-size: 27px; }
 .kit .off { color: var(--dust); }
+.kit .ammo.blade { font-size: 46px; }
+.mate .n i { font-style: normal; color: var(--dust); font-weight: 500; margin-right: 7px; }
+.mate .n span + span { color: var(--dust); font-weight: 500; font-size: 17px; }
+.mate.down .n span + span { color: inherit; }
+.squad { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+.squad > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 14px; align-items: start; }
+.squad svg { width: 62px; height: 62px; display: block; }
+.squad h3 { margin: 0 0 2px; }
+.squad p { margin: 0; }
 .stam { height: 4px; width: 150px; margin: 10px 0 0 auto; background: rgba(20, 11, 15, .7); }
 .stam i { display: block; height: 100%; background: var(--bone); margin-left: auto; }
 .radio { position: absolute; left: 50%; bottom: 34px; width: min(620px, 46vw); transform: translateX(-50%); display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 14px; align-items: center; background: rgba(28, 18, 23, .86); padding-right: 18px; }
@@ -160,10 +169,14 @@ h1, h2, h3, p { margin: 0; }
 .touching .kit .row { margin-top: 4px; gap: 12px; font-size: 17px; }
 .touching .kit .row b { font-size: 20px; }
 .touching .stam { display: none; }
-.touching .team { bottom: auto; top: 88px; left: 12px; width: 124px; gap: 3px; }
+.touching .team { bottom: auto; top: 84px; left: 12px; width: 124px; gap: 9px; }
+#touch .pads.left { top: 236px; transform: none; }
 .touching .mate { grid-template-columns: minmax(0, 1fr); }
 .touching .mate svg { display: none; }
 .touching .mate .n, .touching .mate.lead .n { font-size: 16px; }
+.touching .mate .n i { display: none; }
+.touching .mate .n span + span { font-size: 14px; }
+.touching .kit .ammo.blade { font-size: 30px; }
 .touching .goal { left: 12px; top: 12px; max-width: 46vw; }
 .touching .goal p { font-size: 19px; }
 .touching .goal span { font-size: 16px; }

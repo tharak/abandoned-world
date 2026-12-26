@@ -63,11 +63,14 @@ export class Fx {
     // Splats: a ring buffer of flat quads, four shapes each, coloured per use.
     this.SPLATS = 420;
     const q = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    q.setAttribute('cell', new THREE.InstancedBufferAttribute(new Float32Array(this.SPLATS), 1));
+    for (const k of ['cell', 'gone']) q.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(this.SPLATS), 1));
+    this.now = { value: 0 };
     const sm = new THREE.MeshStandardMaterial({ map: splatTexture(), transparent: true, depthWrite: false, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     sm.onBeforeCompile = (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float cell;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = (vMapUv + vec2(mod(cell, 2.0), floor(cell / 2.0))) * 0.5;');
+      s.uniforms.now = this.now;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float cell; attribute float gone; uniform float now; varying float vLeft;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = (vMapUv + vec2(mod(cell, 2.0), floor(cell / 2.0))) * 0.5;\n vLeft = clamp((gone - now) / 6.0, 0.0, 1.0);');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeft;').replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.a *= vLeft;');
     };
     this.splats = new THREE.InstancedMesh(q, sm, this.SPLATS);
     this.splats.frustumCulled = false;
@@ -88,9 +91,10 @@ export class Fx {
     this.c = new THREE.Color();
   }
 
-  tracer(x0, y0, x1, y1, mine) { this.tracers.push({ x0, y0, x1, y1, t: 0, mine }); if (this.tracers.length > 60) this.tracers.shift(); }
+  tracer(x0, y0, x1, y1, mine, gun = 'smg') { this.tracers.push({ x0, y0, x1, y1, t: 0, mine, life: gun === 'revolver' ? 0.14 : 0.075, w: gun === 'revolver' ? 2.6 : 1 }); if (this.tracers.length > 60) this.tracers.shift(); }
 
-  splat(x, y, size, color) {
+  // Stains fade out over the last six of their `life` seconds.
+  splat(x, y, size, color, life = 26) {
     const i = this.splatAt++ % this.SPLATS, { o, splats } = this;
     o.position.set(x, 0.012 + (i % 40) * 0.0004, y);
     o.rotation.set(0, R() * 6.28, 0);
@@ -99,7 +103,8 @@ export class Fx {
     splats.setMatrixAt(i, o.matrix);
     splats.setColorAt(i, this.c.set(color));
     splats.geometry.attributes.cell.setX(i, Math.floor(R() * 4));
-    splats.geometry.attributes.cell.needsUpdate = splats.instanceMatrix.needsUpdate = splats.instanceColor.needsUpdate = true;
+    splats.geometry.attributes.gone.setX(i, this.now.value + life);
+    splats.geometry.attributes.gone.needsUpdate = splats.geometry.attributes.cell.needsUpdate = splats.instanceMatrix.needsUpdate = splats.instanceColor.needsUpdate = true;
     splats.count = Math.max(splats.count, i + 1);
   }
 
@@ -126,16 +131,17 @@ export class Fx {
   }
 
   update(dt, height) {
+    this.now.value += dt;
     for (const m of [this.hot, this.smoke]) { m.points.material.uniforms.px.value = height * 1.54; m.update(dt); }
-    this.tracers = this.tracers.filter((t) => (t.t += dt) < 0.075);
+    this.tracers = this.tracers.filter((t) => (t.t += dt) < t.life);
     const { o, c, beam } = this;
     this.tracers.forEach((t, i) => {
-      const len = Math.hypot(t.x1 - t.x0, t.y1 - t.y0), k = t.t / 0.075;
+      const len = Math.hypot(t.x1 - t.x0, t.y1 - t.y0), k = t.t / t.life;
       const from = Math.min(0.8, k * 0.9), to = Math.min(1, 0.35 + k * 1.2);
       const mid = (from + to) / 2;
       o.position.set(t.x0 + (t.x1 - t.x0) * mid, 1.22 - mid * 0.45, t.y0 + (t.y1 - t.y0) * mid);
       o.rotation.set(0, -Math.atan2(t.y1 - t.y0, t.x1 - t.x0), 0);
-      o.scale.set(Math.max(0.1, len * (to - from)), 1, 1);
+      o.scale.set(Math.max(0.1, len * (to - from)), t.w, t.w);
       o.updateMatrix();
       beam.setMatrixAt(i, o.matrix);
       beam.setColorAt(i, c.setRGB(3.2, 2.1, 1.1).multiplyScalar((t.mine ? 1 : 0.55) * (1 - k * 0.6)));
