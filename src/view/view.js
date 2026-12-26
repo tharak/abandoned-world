@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WorldView } from './world.js';
 import { MarineView, HarrowsView, GleanerView } from './actors.js';
+import { LiftsView } from './lifts.js';
 import { Fx } from './fx.js';
 import { castRay } from '../sim/map.js';
 
@@ -31,6 +32,8 @@ export class View {
     scene.add(moon, moon.target);
 
     this.world = new WorldView(sim.map, quality, engine.renderer.capabilities.getMaxAnisotropy());
+    this.lifts = new LiftsView(this.world.lifts);
+    this.world.group.add(this.lifts.group);
     this.fx = new Fx();
     this.harrows = new HarrowsView();
     this.gleaners = new Map();
@@ -163,6 +166,8 @@ export class View {
       case 'pickup': fx.ring(e.x, e.y, 1.6, '#9dffc4', 0.4); break;
       case 'sweep': this.blast.position.set(43, 6, 43); this.blast.intensity = 2600; engine.shake = 1.6; fx.ring(43, 43, 46, '#ffe6b8', 1.5); fx.ring(43, 43, 38, '#ffb070', 1.9); this.white = 1; break;
       case 'beacon': this.white = 0.8; break;
+      case 'choice': engine.shake = 0.8; break;
+      case 'knock': engine.shake = Math.max(engine.shake, 0.1 * e.k); break;
     }
   }
 
@@ -232,6 +237,7 @@ export class View {
 
     this.syncThings(dt, t);
     this.world.update(dt, t, sim);
+    this.lifts.update(dt, t, sim, fx);
     if (Math.random() < dt * 5) fx.hot.add({ x: lead.x + (Math.random() - 0.5) * 30, y: 0.5 + Math.random() * 3, z: lead.y + (Math.random() - 0.5) * 22, vx: 0.7, vy: 0.05, vz: 0.2, drag: 0, life: 5, r: 0.3, gr: 0.22, b: 0.16, a: 0.7, s0: 0.06, s1: 0.05, fadeIn: true });
     fx.update(dt, engine.h * engine.renderer.getPixelRatio());
 

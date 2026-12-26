@@ -16,6 +16,7 @@ export class WorldView {
     this.gates = [];
     this.heads = [];
     this.spin = [];
+    this.lifts = [];
     this.wind = { value: 0 };
     this.solid = new Batch();
     this.shine = new Batch(); // self-lit bits
@@ -241,6 +242,8 @@ export class WorldView {
     this.beaconLamp.position.set(x, 8.6, z);
     this.group.add(this.beaconLamp);
   }
+
+  lift(it) { this.lifts.push(it); } // moving parts: see lifts.js
 
   gate(it) {
     const [x, z] = this.mid(it), b = new Batch(), long = it.w >= it.h;

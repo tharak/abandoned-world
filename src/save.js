@@ -3,7 +3,7 @@ import { noUpgrades } from './sim/upgrades.js';
 const KEY = 'abandoned-world/1';
 const phone = matchMedia('(pointer: coarse)').matches;
 
-const fresh = () => ({ open: 0, at: null, parts: 0, kills: 0, upgrades: noUpgrades(), best: {}, settings: { volume: 0.7, music: 0.6, bright: 1.1, shake: 1, quality: phone ? 'low' : 'high', difficulty: 'regular' } });
+const fresh = () => ({ open: 0, at: null, choice: null, parts: 0, kills: 0, upgrades: noUpgrades(), best: {}, settings: { volume: 0.7, music: 0.6, bright: 1.1, shake: 1, quality: phone ? 'low' : 'high', difficulty: 'regular' } });
 
 export function load() {
   const base = fresh();
@@ -13,4 +13,4 @@ export function load() {
   } catch { return base; }
 }
 export function store(save) { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private window */ } }
-export function restart(save) { const f = fresh(); Object.assign(save, { open: save.open, at: null, parts: 0, kills: 0, upgrades: f.upgrades }); }
+export function restart(save) { const f = fresh(); Object.assign(save, { open: save.open, at: null, choice: null, parts: 0, kills: 0, upgrades: f.upgrades }); }

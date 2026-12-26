@@ -15,10 +15,12 @@ export class Bot {
     if (sim.t >= this.clock) {
       this.clock = sim.t + 0.25;
       const down = sim.marines.find((d) => d.state === 'down');
+      const idle = !this.goal; // it paces while it has nowhere to be
       const marks = sim.marks().map(([x, y]) => ({ x, y })).sort((a, b) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y));
       this.goal = down ?? marks[0] ?? null;
       if (this.goal) flow.build([sim.map.free(this.goal.x, this.goal.y) ? this.goal : sim.openNear(this.goal.x, this.goal.y, 1.5)]);
       this.stuck = Math.hypot(m.x - this.last.x, m.y - this.last.y) < 0.3 ? this.stuck + 1 : 0;
+      if (idle && this.goal) this.stuck = 0;
       this.last = { x: m.x, y: m.y };
     }
     const foes = [...sim.harrows.filter((h) => h.rise < 0.3), ...(sim.truce ? [] : sim.gleaners.filter((g) => g.angry > 0 && g.show > 0.4 && !g.calm))]

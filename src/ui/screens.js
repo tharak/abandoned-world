@@ -1,6 +1,6 @@
 // Full-page screens: title, briefing, debrief, settings and the rest.
 import { CAST } from '../sim/cast.js';
-import { MISSIONS } from '../sim/missions.js';
+import { MISSIONS, afterword } from '../sim/missions.js';
 import { UPGRADES, COSTS, blurb } from '../sim/upgrades.js';
 import { known, listed } from '../sim/known.js';
 import { DIFFICULTY } from '../sim/sim.js';
@@ -89,7 +89,7 @@ export function debrief(index, sim, save, act) {
   }).join('');
   show(`<div class="sheet"><header><div><p>${m.place}</p><h2>${m.name}: done</h2></div></header><main>
     <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div>${s.gleaners ? `<div><b>${s.gleaners}</b><span>gleaners killed</span></div>` : ''}<div><b>${s.shots ? Math.round((s.hits / s.shots) * 100) : 0}%</b><span>your accuracy</span></div><div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
-    <div class="talk">${talk(m.after)}</div>
+    <div class="talk">${talk(afterword(m, sim.choice))}</div>
     ${last ? '' : `<div><div class="section"><h3>Spend salvage on the squad</h3><span id="parts">${save.parts} salvage</span></div><div class="shop">${shop()}</div></div>`}
     </main><footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="next" data-first>${last ? 'Leave Fallow' : `Next: ${MISSIONS[index + 1].name}`}</button></footer></div>`, {
     ...act,
@@ -101,8 +101,20 @@ export function lost(sim, act) {
   show(`<div class="ending"><h2 style="font:800 clamp(48px,9vw,120px)/.85 Stencil,Impact,sans-serif;text-transform:uppercase">Lantern<br>went dark</h2><p style="max-width:28em;font-size:19px">The whole squad is down. You had got as far as: ${sim.mission.stages[sim.stage].goal.toLowerCase()}.</p><div style="display:flex;gap:14px;flex-wrap:wrap"><button class="go" data-do="retry" data-first>Try again from here</button><button class="go quiet" data-do="restart">Restart the mission</button><button class="go quiet" data-do="back">Main menu</button></div></div>`, act);
 }
 
-export function ending(save, act) {
-  show(`<div class="ending"><h2 style="font:800 clamp(48px,9vw,120px)/.85 Stencil,Impact,sans-serif;text-transform:uppercase">Fallow<br>is quiet</h2><p style="max-width:30em;font-size:19px">Eleven thousand names went up to the Patient Hour that night, read out one at a time. Then Lantern Squad drew a new heading: the second of forty-one worlds, where every light was still on.</p><p style="color:var(--dust)">${save.kills} harrows killed over the campaign.</p><button class="go" data-do="back" data-first>Main menu</button></div>`, act);
+const ENDINGS = {
+  people: ['Four hundred<br>and twelve', [
+    'They came up blinking and walked to the ship holding on to each other\'s coats. The rest of the eleven thousand went up as names, read out one at a time.',
+    'Caldera Ring went hungry that winter. Letters reached Lantern Squad for years. Some were from the people they had saved. Some were not.',
+  ]],
+  harvest: ['The last<br>harvest', [
+    'Caldera Ring ate that winter, all nine hundred thousand of them, and the bread was good.',
+    'Eleven thousand names went up from Fallow, read out one at a time. The last four hundred and twelve took the longest. Yun\'s sister wrote to say thank you. Yun has not written back.',
+  ]],
+};
+
+export function ending(save, choice, act) {
+  const [head, text] = ENDINGS[choice] ?? ENDINGS.people;
+  show(`<div class="ending"><h2 style="font:800 clamp(48px,9vw,120px)/.85 Stencil,Impact,sans-serif;text-transform:uppercase">${head}</h2>${text.map((p) => `<p style="max-width:32em;font-size:19px">${p}</p>`).join('')}<p style="max-width:32em;font-size:19px">Then the squad drew a new heading: the second of forty-one worlds, where every light was still on.</p><p style="color:var(--dust)">${save.kills} harrows killed over the campaign.</p><div style="display:flex;gap:14px;flex-wrap:wrap"><button class="go" data-do="back" data-first>Main menu</button><button class="go quiet" data-do="again">Go back and choose again</button></div></div>`, act);
 }
 
 export function pause(sim, act) {

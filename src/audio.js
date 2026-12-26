@@ -118,6 +118,13 @@ export class Sound {
       case 'revived': [392, 587].forEach((f, i) => this.tone({ freq: f, type: 'triangle', peak: 0.15, tail: 0.25, delay: i * 0.1 })); break;
       case 'power': if (e.on) { this.tone({ freq: 48, to: 118, type: 'sawtooth', peak: 0.32, hold: 0.7, tail: 1.1, cut: 600 }); this.hiss({ freq: 4200, q: 4, peak: 0.12, tail: 0.3, delay: 0.7 }); } break;
       case 'beacon': this.tone({ freq: 55, to: 220, type: 'sawtooth', peak: 0.5, hold: 1.2, tail: 2, cut: 900 }); break;
+      case 'knock': [0, 0.34, 0.68].forEach((delay, i) => { this.tone({ freq: 128 - i * 5, to: 58, peak: 0.5 * e.k * near, tail: 0.16, pan, delay }); this.hiss({ freq: 520, to: 160, q: 1.4, peak: 0.3 * e.k * near, tail: 0.07, pan, delay }); }); break;
+      case 'choice': // the motor takes the load, runs, and stops against the frame
+        this.hiss({ freq: 900, to: 300, q: 2, peak: 0.4, tail: 0.25 });
+        this.tone({ freq: 46, to: 74, type: 'sawtooth', peak: 0.3, hold: 4.2, tail: 0.6, cut: 420, delay: 0.3 });
+        this.hiss({ freq: 240, to: 190, type: 'lowpass', peak: 0.4, hold: 3.9, tail: 0.5, delay: 1 });
+        this.tone({ freq: 150, to: 52, type: 'square', peak: 0.24, tail: 0.5, cut: 700, delay: 5.1 });
+        break;
       case 'gate': this.hiss({ freq: 210, to: 90, type: 'lowpass', peak: 0.8, hold: 2.4, tail: 1.8 }); this.tone({ freq: 62, to: 44, type: 'sawtooth', peak: 0.3, hold: 2.2, tail: 1.6, cut: 300 }); break;
       case 'used': this.tone({ freq: 740, type: 'triangle', peak: 0.12, tail: 0.1 }); this.tone({ freq: 1110, type: 'triangle', peak: 0.12, tail: 0.2, delay: 0.1 }); break;
       case 'stage': this.tone({ freq: 294, type: 'triangle', peak: 0.1, tail: 0.3 }); this.tone({ freq: 440, type: 'triangle', peak: 0.1, tail: 0.5, delay: 0.16 }); break;

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PACE, Sim, TICK, blankInput } from '../src/sim/sim.js';
-import { MISSIONS } from '../src/sim/missions.js';
+import { MISSIONS, afterword } from '../src/sim/missions.js';
 import { UPGRADES, blurb } from '../src/sim/upgrades.js';
 import { known, listed } from '../src/sim/known.js';
 
@@ -175,4 +175,42 @@ test('menus name nothing the player has not met yet', () => {
   const after = known({ open: 4, at: null });
   assert.deepEqual(after, { harrows: true, stalker: true, gleaners: true });
   assert.match(blurb(UPGRADES.find((u) => u.id === 'lamp'), after), /gleaners/);
+});
+
+// The last choice.
+const finale = MISSIONS.at(-1), at = finale.stages.findIndex((s) => s.choice);
+const pull = (sim, lever, seconds) => { for (let t = 0; t < seconds && !sim.choice; t += TICK) { [sim.leader.x, sim.leader.y] = [lever.x, lever.y]; sim.step(TICK, { ...blankInput(), use: true }); } };
+
+test('the campaign ends with one lift raised, and each choice has its own ending', () => {
+  const told = {};
+  for (const [i, what] of ['people', 'harvest'].entries()) {
+    const sim = new Sim(finale, { stage: at });
+    pull(sim, sim.vars.lifts[i], 10);
+    assert.equal(sim.choice, null, 'nobody can choose before they know what the lifts hold');
+    run(sim, 12);
+    assert.equal(sim.marks().length, 2);
+    pull(sim, sim.vars.lifts[i], 4);
+    assert.equal(sim.choice, what);
+    assert.ok(sim.vars.lifts.every((u) => !u.on), 'the other lift still works');
+    sim.choose(what === 'people' ? 'harvest' : 'people');
+    assert.equal(sim.choice, what, 'the choice can be undone');
+    run(sim, 1);
+    sim.events.length = 0;
+    run(sim, 24);
+    told[what] = sim.events.filter((e) => e.type === 'radio').map((e) => e.text);
+    [sim.leader.x, sim.leader.y] = [43, 75];
+    run(sim, 0.1);
+    assert.equal(sim.over, 'won');
+    told[what].push(...afterword(finale, sim.choice).map(([, text]) => text));
+  }
+  assert.ok(told.people.length > 6 && told.harvest.length > 6);
+  assert.notDeepEqual(told.people, told.harvest);
+});
+
+test('a checkpoint after the choice remembers it, and choosing again does not', () => {
+  assert.equal(new Sim(finale, { stage: at + 1, choice: 'harvest' }).choice, 'harvest');
+  const sim = new Sim(finale, { stage: at, choice: 'harvest', again: true });
+  assert.equal(sim.choice, null);
+  run(sim, 1.2);
+  assert.ok(sim.vars.lifts.every((u) => u.on), 'no need to hear it all twice');
 });

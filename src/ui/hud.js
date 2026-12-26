@@ -47,7 +47,7 @@ export class Hud {
     set(this.goal.children[0], stage.goal);
     const left = sim.harrowsLeft(), hunting = /Kill every|Kill the last|Kill everything/.test(stage.goal);
     const alive = sim.burrows.filter((b) => b.alive).length;
-    set(this.goal.children[1], hunting ? `${left} left` : alive && stage.goal.includes('ollapse') ? `${alive} still open` : '');
+    set(this.goal.children[1], hunting ? `${left} left` : alive && stage.goal.includes('ollapse') ? `${alive} still open` : stage.note ?? '');
     this.meter.hidden = !sim.meter;
     if (sim.meter) { set(this.meter.children[0], sim.meter.label); width(this.meter.querySelector('i'), sim.meter.value); this.meter.classList.toggle('bad', !!sim.meter.bad); }
 

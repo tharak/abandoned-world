@@ -1,7 +1,7 @@
 // The bot has to be able to finish the campaign, and every checkpoint in it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MISSIONS } from '../src/sim/missions.js';
+import { MISSIONS, afterword } from '../src/sim/missions.js';
 import { CAST } from '../src/sim/cast.js';
 import { Sim } from '../src/sim/sim.js';
 import { Flow } from '../src/sim/map.js';
@@ -34,6 +34,6 @@ for (const m of MISSIONS) {
   });
 
   test(`${m.name}: everyone who speaks is in the cast`, () => {
-    for (const [who] of [...m.brief, ...m.after]) assert.ok(CAST[who], who);
+    for (const [who] of [...m.brief, ...afterword(m, 'people'), ...afterword(m, 'harvest')]) assert.ok(CAST[who], who);
   });
 }

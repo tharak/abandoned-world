@@ -54,8 +54,11 @@ export const blankInput = () => ({
 });
 
 export class Sim {
-  constructor(mission, { difficulty = 'regular', upgrades = noUpgrades(), stage = 0, seed = 11 } = {}) {
+  constructor(mission, { difficulty = 'regular', upgrades = noUpgrades(), stage = 0, seed = 11, choice = null, again = false } = {}) {
     this.mission = mission;
+    this.choice = choice; // how the campaign ends: 'people' | 'harvest'
+    this.chosenAt = -5; // resuming after the choice: the lift is already up
+    this.again = again; // back to choose the other way
     this.level = { ...DIFFICULTY[difficulty] };
     this.level.count *= PACK * (mission.swarm ?? 1);
     this.up = { ...noUpgrades(), ...upgrades };
@@ -242,6 +245,15 @@ export class Sim {
   setLamps(group, on) {
     for (const l of this.map.lamps) if (l.group === group) l.on = on;
     this.emit('power', { on });
+  }
+
+  // There is power for one lift, once.
+  choose(what) {
+    if (this.choice) return;
+    this.choice = what;
+    this.chosenAt = this.t;
+    for (const u of this.vars.lifts ?? []) u.on = false;
+    this.emit('choice', { choice: what });
   }
 
   openGate(id) { if (this.map.openGate(id)) { this.emit('gate', { id }); this.flowClock = 0; } }

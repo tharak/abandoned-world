@@ -443,6 +443,10 @@ const threeSides = {
 };
 
 // ------------------------------------------------------------------ 6
+// It ends with a choice: one lift has power, and there are two of them.
+const LEVERS = { people: [38, 59.5], harvest: [48, 59.5] };
+const witnesses = (s) => { while (s.gleaners.length < 3) s.addGleaner(...[[38.6, 52], [47.4, 52], [43, 47.6]][s.gleaners.length], { wait: 1 }); };
+const knock = (s, dt) => { s.vars.knocking = (s.vars.knocking ?? 0.1) + dt; if (s.vars.knocking > 3.6) { s.vars.knocking = 0.1; s.emit('knock', { x: 34.5, y: 59.5, k: 1 }); } };
 const lastLight = {
   id: 'last-light', swarm: 1.08, name: 'Last Light', place: 'Highfield beacon', size: [86, 86], seed: 58, start: [43, 77],
   brief: [
@@ -460,6 +464,8 @@ const lastLight = {
     m.bags(30, 33, 1, 5).bags(30, 47, 1, 5).bags(55, 33, 1, 5).bags(55, 47, 1, 5).bags(33, 30, 5, 1).bags(47, 30, 5, 1).bags(33, 55, 5, 1).bags(47, 55, 5, 1);
     m.crate(36, 36, 2).crate(49, 36, 2).crate(36, 49, 2).crate(49, 49, 2).box(20, 24, 2, 5).box(63, 24, 2, 5).box(20, 56, 5, 2).box(61, 57, 5, 2);
     m.field(5, 5, 32, 19, { crops: 0.55 }).field(49, 5, 32, 19, { crops: 0.55 }).field(5, 60, 32, 20, { crops: 0.55 }).field(49, 60, 32, 20, { crops: 0.55 });
+    // Two cargo lifts, just outside the sandbags. What they are for comes later.
+    m.slab(31, 56, 7, 7).slab(48, 56, 7, 7).prop('lift', 32, 57, 5, 5, { kind: 1, cargo: 'people' }).prop('lift', 49, 57, 5, 5, { kind: 1, cargo: 'harvest' });
     m.house(9, 30, 7, 6, { tint: 2 }).house(70, 49, 7, 6, { tint: 1 }).silo(72, 33, 2.8).silo(12, 52, 2.8).truck(37, 64, 'v').truck(47, 22, 'v');
     m.pole(32, 32, { on: false, group: 'field' }).pole(53, 32, { on: false, group: 'field' }).pole(32, 53, { on: false, group: 'field' }).pole(53, 53, { on: false, group: 'field' }).pole(38, 70, { on: true, flicker: true });
     m.scatter('tree', 10, [[43, 77], [43, 43]], 15).scatter('rock', 8, [[43, 77], [43, 43]], 15);
@@ -481,6 +487,7 @@ const lastLight = {
         for (const [x, y, w] of [[34, 34, 'nades'], [51, 34, 'nades'], [34, 51, 'flares'], [51, 51, 'med'], [38, 47, 'med']]) s.addPickup(x, y, w);
         s.addUse(43, 46.6, { label: 'Light the beacon', time: 2.2, r: 2.4, done: () => { s.vars.lit = true; } });
         s.say('okafor', 'Take everything in those crates. There is no second try at this.');
+        s.after(6, () => s.say('sorley', 'There is something under Highfield I have not told you about. Afterwards. You will need your hands free.'));
       },
       tick: (s) => s.vars.lit,
       pass(s) { s.setLamps('field', true); s.vars.beacon = true; s.emit('beacon'); },
@@ -510,7 +517,7 @@ const lastLight = {
     {
       goal: 'Kill the last harrows on Fallow', at: [43, 48], mark: hunt,
       enter(s) {
-        while (s.gleaners.length < 3) s.addGleaner(37 + s.gleaners.length * 6, 50, { wait: 1 });
+        witnesses(s);
         s.emit('sweep');
         s.say('sorley', 'Get down!');
         // The charge clears the field, but not the slab the squad stands on.
@@ -522,20 +529,88 @@ const lastLight = {
       tick: (s) => s.stageTime > 4 && allDead(s),
     },
     {
-      goal: 'Walk back to the road', at: [43, 50], mark: [43, 66],
-      enter(s) { for (const g of s.gleaners) { g.calm = true; g.vx = g.vy = 0; } s.after(1, () => s.say('wren', 'Lantern, I have no movement. Anywhere. The whole continent is still.')); s.after(6, () => s.say('yun', 'They are just standing there. Do we wave?')); },
+      goal: 'Find out what is knocking', at: [43, 48], mark: (s) => (s.stageTime > 6 ? [LEVERS.people] : []),
+      enter(s) {
+        witnesses(s);
+        s.after(1, () => s.say('wren', 'Lantern, I have no movement. Anywhere. The whole continent is still.'));
+        s.after(6, () => s.say('vale', 'Sergeant. Something is knocking. Under the slab.'));
+      },
+      tick(s, dt) { if (s.stageTime > 4) knock(s, dt); return s.stageTime > 10 && s.near(...LEVERS.people, 3); },
+    },
+    {
+      goal: 'Raise one lift', note: 'There is power for one, once', choice: true, at: [43, 55],
+      mark: (s) => s.vars.lifts.filter((u) => u.on).map((u) => [u.x, u.y]),
+      enter(s) {
+        s.choice = null;
+        witnesses(s);
+        const lever = (what, label) => s.addUse(...LEVERS[what], { label, time: 3, r: 1.9, on: false, done: () => s.choose(what) });
+        s.vars.lifts = [lever('people', 'Raise the shelter: 412 people'), lever('harvest', 'Raise the harvest: grain for 900,000')];
+        const say = (at, who, text) => s.after(at, () => { if (!s.choice) s.say(who, text); });
+        const live = (at) => s.after(at, () => { for (const u of s.vars.lifts) u.on = true; });
+        const which = 'West lift is the shelter. East lift is the harvest store. There is power left to raise one of them.';
+        if (s.again) { say(0.3, 'sorley', which); live(1); return; }
+        say(0.3, 'sorley', 'The last tram from Eastfield. Four hundred and twelve people. The gleaners got them out of the vault and locked it behind them.');
+        say(8.8, 'sorley', 'My charge brought down their stairs and set the stores alight. I knew it might. You would never have lit the beacon.');
+        say(16.8, 'sorley', which);
+        live(19);
+        say(24, 'wren', 'Caldera Ring lives on that grain. Nine hundred thousand people, already on quarter rations. I will not order this one.');
+        say(32.3, 'yun', 'My sister is on Caldera.');
+        say(35.6, 'brandt', 'I can hear them, Yun. I can hear them from up here.');
+        say(40.2, 'gleaner', 'WE CHOSE ONCE. WE HAVE HAD A LONG TIME TO THINK ABOUT IT.');
+      },
+      tick(s, dt) { knock(s, dt); return !!s.choice; },
+      pass(s) { s.choice ??= 'people'; },
+    },
+    {
+      goal: 'Walk back to the ship', at: [43, 58], mark: (s) => (s.stageTime > 8 ? [43, 75] : []),
+      enter(s) {
+        witnesses(s);
+        for (const g of s.gleaners) { g.calm = true; g.vx = g.vy = 0; }
+        if (s.choice === 'people') {
+          s.after(4.6, () => s.say('vale', 'They are coming up. Sergeant, there are children.'));
+          s.after(9.3, () => s.say('sorley', 'The east lift is dead. That was a whole year of Fallow down there.'));
+          s.after(15, () => s.say('wren', 'Bring them home, Lantern. I will call Caldera myself.'));
+          s.after(20, () => s.say('yun', 'She will understand. She has to.'));
+          return;
+        }
+        for (const [at, k] of [[1.2, 0.8], [3.6, 0.45], [5.8, 0.2]]) s.after(at, () => s.emit('knock', { x: 34.5, y: 59.5, k }));
+        s.after(4.4, () => s.say('sorley', 'It is dry. All of it. Caldera eats this winter.'));
+        s.after(9.5, () => s.say('vale', 'The knocking has stopped.'));
+        s.after(12, () => {
+          // They go and stand where the knocking was.
+          s.gleaners.forEach((g, i) => {
+            s.emit('cloak', { x: g.x, y: g.y });
+            [g.x, g.y] = [[38, 57.4], [38, 61.6], [34.5, 56.4]][i % 3];
+            g.show = 0; g.a = Math.atan2(59.5 - g.y, 34.5 - g.x);
+          });
+        });
+        s.after(13.5, () => s.say('brandt', 'Nobody say anything. Just walk.'));
+        s.after(18, () => s.say('yun', 'The gleaners are standing at the west lift. All three of them. They are not leaving.'));
+      },
       tick(s) {
-        if (s.near(43, 60, 5) && s.once('bye')) for (const g of s.gleaners) { g.gone = true; s.emit('cloak', { x: g.x, y: g.y }); }
-        return s.near(43, 66, 3);
+        if (s.choice === 'people') {
+          if (s.stageTime > 12 && s.near(43, 65, 4) && s.once('wave')) s.say('yun', 'The gleaners are just standing there. Do we wave?');
+          if (s.stageTime > 14 && s.near(43, 71, 4) && s.once('bye')) for (const g of s.gleaners) { g.gone = true; s.emit('cloak', { x: g.x, y: g.y }); }
+        }
+        return s.stageTime > 15 && s.near(43, 75, 3);
       },
     },
   ],
-  after: [
-    ['sorley', 'It is quiet. I had forgotten what this place sounds like when it is quiet.'],
-    ['okafor', 'Captain, one of them left something on the road. It is a lamp. A Halden work lamp, switched off, set down very carefully.'],
+  after: (choice) => [
+    ...(choice === 'harvest' ? [
+      ['sorley', 'I kept them alive for thirteen days on a promise. I would like to stay here a while, if you do not mind.'],
+      ['wren', 'The hold is full. Caldera Ring sends its thanks to everyone on Fallow. I have not answered yet.'],
+    ] : [
+      ['sorley', 'It is quiet. I had forgotten what this place sounds like when it is quiet.'],
+      ['wren', 'Four hundred and twelve, all counted, asleep in my corridors. Caldera Ring asked me when the grain is coming. I told them the truth.'],
+    ]),
+    ['okafor', 'Captain, one of the gleaners left something on the road. It is a lamp. A Halden work lamp, switched off, set down very carefully.'],
     ['wren', 'Sergeant, I pulled the rest of the Halden filing. Fallow was the first world they seeded with harrows. There are forty more.'],
     ['okafor', 'Then somebody should go and turn their lights off.'],
   ],
 };
+
+// What is said once a mission is over. The last one depends on the choice.
+export const afterword = (m, choice) => (typeof m.after === 'function' ? m.after(choice) : m.after);
 
 export const MISSIONS = [deadAir, elevenThousand, seedVault, cleanCuts, threeSides, lastLight];

@@ -71,11 +71,17 @@ function change(id, value) {
 
 function brief(i) { index = i; mode = 'menu'; screens.briefing(i, { back, go: () => begin(i, 0) }); }
 
-function begin(i, stage) {
+function begin(i, stage, again = false) {
   index = i;
-  build(i, { difficulty: set.difficulty, upgrades: save.upgrades, stage, seed: (Date.now() % 9973) + 1 });
+  // The ending only matters to a checkpoint that comes after the choice.
+  const past = MISSIONS[i].stages.slice(0, stage).some((s) => s.choice);
+  build(i, { difficulty: set.difficulty, upgrades: save.upgrades, stage, seed: (Date.now() % 9973) + 1, choice: past ? save.choice : null, again });
   hud.begin(sim);
-  save.at = { mission: i, stage };
+  // The clock carries on from the checkpoint, so best times stay honest.
+  const at = save.at, so = stage === 0 ? 0 : at?.mission === i && at.stage === stage ? at.time : null;
+  sim.stats.time = so ?? 0;
+  sim.timed = so != null && !again;
+  save.at = { mission: i, stage, time: so };
   store(save);
   setMode('play');
   hud.shout(MISSIONS[i].name);
@@ -99,13 +105,13 @@ function finish() {
   save.parts += sim.stats.parts;
   save.kills += sim.stats.kills;
   save.open = Math.max(save.open, Math.min(index + 1, MISSIONS.length - 1));
-  save.best[id] = Math.min(save.best[id] ?? Infinity, Math.round(sim.stats.time));
+  if (sim.timed) save.best[id] = Math.min(save.best[id] ?? Infinity, Math.round(sim.stats.time));
   save.at = lastOne ? null : { mission: index + 1, stage: 0 };
   store(save);
   setMode('ended');
   screens.debrief(index, sim, save, {
     back: toMenu,
-    next: () => (lastOne ? screens.ending(save, { back: toMenu }) : brief(index + 1)),
+    next: () => (lastOne ? screens.ending(save, sim.choice, { back: toMenu, again: () => begin(index, MISSIONS[index].stages.findIndex((s) => s.choice), true) }) : brief(index + 1)),
     buy(u) {
       const cost = COSTS[save.upgrades[u]];
       if (!(cost <= save.parts)) return false;
@@ -121,7 +127,8 @@ function drain() {
     if (mode === 'menu') continue;
     if (e.type === 'radio') { hud.say(e.who, e.text); continue; }
     sound.on(e, sim.leader);
-    if (e.type === 'stage' && sim.stageTime < 0.1) { save.at = { mission: index, stage: e.index }; store(save); if (e.index) hud.shout(e.goal); }
+    if (e.type === 'choice') { save.choice = e.choice; store(save); }
+    if (e.type === 'stage' && sim.stageTime < 0.1) { save.at = { mission: index, stage: e.index, time: sim.timed ? sim.stats.time : null }; store(save); if (e.index) hud.shout(e.goal); }
     if (e.type === 'warn') hud.shout('Hold fire. It is not after you');
     if (e.type === 'provoked') hud.shout('They are fighting back. Stop shooting them');
     if (e.type === 'calmed') hud.shout('They have let it go');
