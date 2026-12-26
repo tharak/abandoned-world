@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { WorldView } from './world.js';
 import { MarineView, HarrowsView, GleanerView } from './actors.js';
 import { Fx } from './fx.js';
+import { castRay } from '../sim/map.js';
+
+// Lamp beams: length, half angle, and how many rays feel for walls across each.
+const BEAM = 11, SPREAD = Math.atan(4.2 / BEAM), RAYS = 17;
 
 const EMBER = [2.4, 0.75, 0.3], PEARL = [1.5, 1.1, 2.1], DUST = [0.3, 0.21, 0.18];
 const ICHOR = ['#5e1f12', '#4a1a14', '#6e2a14'];
@@ -47,11 +51,20 @@ export class View {
       return l;
     });
     this.cones = sim.marines.map(() => {
-      const g = new THREE.ConeGeometry(4.2, 11, 26, 1, true).translate(0, -5.5, 0).rotateZ(Math.PI / 2);
+      const g = new THREE.ConeGeometry(4.2, BEAM, 26, 1, true).translate(0, -BEAM / 2, 0).rotateZ(Math.PI / 2);
       const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } },
-        vertexShader: 'varying float d; varying vec3 n, v; void main(){ d = position.x / 11.0; vec4 w = modelViewMatrix * vec4(position, 1.0); n = normalize(normalMatrix * normal); v = normalize(-w.xyz); gl_Position = projectionMatrix * w; }',
-        fragmentShader: 'uniform float k; varying float d; varying vec3 n, v; void main(){ float f = pow(abs(dot(normalize(n), normalize(v))), 1.6); gl_FragColor = vec4(vec3(1.0, 0.88, 0.7) * f * pow(1.0 - clamp(d, 0.0, 1.0), 1.8) * k, 1.0); }',
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: { k: { value: 0 }, reach: { value: new Float32Array(RAYS).fill(BEAM) } },
+        vertexShader: 'varying vec3 n, v, p; void main(){ p = position; vec4 w = modelViewMatrix * vec4(position, 1.0); n = normalize(normalMatrix * normal); v = normalize(-w.xyz); gl_Position = projectionMatrix * w; }',
+        fragmentShader: `
+          uniform float k, reach[${RAYS}]; varying vec3 n, v, p;
+          void main(){
+            float at = clamp(atan(p.z, p.x) / ${SPREAD.toFixed(5)} * 0.5 + 0.5, 0.0, 1.0) * ${(RAYS - 1).toFixed(1)};
+            int i = int(min(floor(at), ${(RAYS - 2).toFixed(1)}));
+            float wall = mix(reach[i], reach[i + 1], at - float(i));
+            float f = pow(abs(dot(normalize(n), normalize(v))), 1.6) * (1.0 - smoothstep(wall - 0.25, wall, length(p.xz)));
+            gl_FragColor = vec4(vec3(1.0, 0.88, 0.7) * f * pow(1.0 - clamp(p.x / ${BEAM.toFixed(1)}, 0.0, 1.0), 1.8) * k, 1.0);
+          }`,
       }));
       m.renderOrder = 6;
       scene.add(m);
@@ -176,7 +189,9 @@ export class View {
     order.forEach((who, slot) => {
       const m = sim.marines[who], l = this.lamps[slot], on = sim.lampsOn && m.state === 'up';
       const c = Math.cos(m.a), s = Math.sin(m.a);
-      l.position.set(m.x + c * 0.4 + s * 0.3, 1.95, m.y + s * 0.4 - c * 0.3);
+      // A marine leaning on a wall must not push the lamp through it.
+      const ox = c * 0.4 + s * 0.3, oy = s * 0.4 - c * 0.3, free = castRay(sim.map, m.x, m.y, m.x + ox * 1.3, m.y + oy * 1.3);
+      l.position.set(m.x + ox * free, 1.95, m.y + oy * free);
       l.target.position.set(m.x + c * 9, 0.35, m.y + s * 9);
       const power = (slot ? 26 : 50) * (this.quality === 'low' ? 1.15 : 1);
       l.intensity += ((on ? power : 0) - l.intensity) * Math.min(1, dt * 18);
@@ -185,6 +200,10 @@ export class View {
       cone.position.copy(l.position).setY(1.5);
       cone.rotation.set(0, -m.a, -0.07);
       cone.material.uniforms.k.value = (l.intensity / 50) * 0.085;
+      if (l.intensity > 0.5) for (let i = 0; i < RAYS; i++) {
+        const a = m.a + ((i / (RAYS - 1)) * 2 - 1) * SPREAD, far = BEAM * 1.08, x = l.position.x, y = l.position.z;
+        cone.material.uniforms.reach.value[i] = far * castRay(sim.map, x, y, x + Math.cos(a) * far, y + Math.sin(a) * far);
+      }
     });
     this.halo.position.set(lead.x, 3.2, lead.y);
     this.halo.intensity = sim.lampsOn ? 5 : 8;

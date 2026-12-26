@@ -40,7 +40,7 @@ So the lamp key matters most: lamps on shows you the gleaners, lamps off hides y
 
 ![A pack of harrows closing on the squad](docs/harrows.jpg)
 
-![A gleaner caught in the lamps](docs/gleaner.jpg)
+![Gleaners caught in the light at the quarry](docs/gleaner.jpg)
 
 The campaign is six missions with briefings, checkpoints, salvage and upgrades, on three difficulties. Progress is saved in the browser.
 
