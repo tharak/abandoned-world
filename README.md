@@ -33,14 +33,21 @@ Then open http://localhost:8080. You need Node 20 or newer and nothing else: the
 Three sides, one unit each.
 
 - **Marines.** You steer one and the other three follow, shoot and revive. If yours goes down, you take over another.
-- **Harrows.** Small, quick, numerous and melee only. They outrun a walking marine, but not a sprinting one. They were bred to follow work lamps, so light draws them and flares lure them.
-- **Gleaners.** They arrive later. Nearly invisible, and two cuts will drop a marine. Lamps and flares strip the cloak. They came for the harrows, not for you.
+- **Harrows.** Squat, toothy hoppers no higher than your boot, in large packs. They bite, and they leap to do it. They outrun a walking marine, but not a sprinting one. They were bred to follow work lamps, so light draws them and flares lure them.
+- **The third side** arrives later in the campaign, and is folded away below.
 
-So the lamp key matters most: lamps on shows you the gleaners, lamps off hides you from the harrows.
+So the lamp key matters most: lamps on lets you see, lamps off hides you from the harrows.
 
 ![A pack of harrows closing on the squad](docs/harrows.jpg)
 
+<details>
+<summary>Spoiler: the third side</summary>
+
+**Gleaners.** Nearly invisible, and two cuts will drop a marine. Lamps and flares strip the cloak. They came for the harrows, not for you.
+
 ![Gleaners caught in the light at the quarry](docs/gleaner.jpg)
+
+</details>
 
 The campaign is six missions with briefings, checkpoints, salvage and upgrades, on three difficulties. Progress is saved in the browser.
 

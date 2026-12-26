@@ -60,7 +60,7 @@ h1, h2, h3, p { margin: 0; }
 .scan li { padding: 2px 0; }
 
 /* debrief */
-.tally { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; }
+.tally { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 18px; }
 .tally b { display: block; font: 600 clamp(34px, 5vw, 58px)/1 var(--narrow); }
 .tally span { color: var(--dust); }
 .shop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -91,7 +91,7 @@ h1, h2, h3, p { margin: 0; }
 .keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 48px; }
 .keys div { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 16px; padding: 7px 0; }
 .keys b { font: 600 19px/1.35 var(--narrow); color: var(--lamp); }
-.tips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.tips { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
 .tips h3 { font: 600 25px/1.1 var(--narrow); margin-bottom: 6px; }
 .tips p { color: var(--dust); }
 .ending { place-content: center; justify-items: start; min-height: 100%; display: grid; gap: 26px; padding: clamp(20px, 7vw, 110px); background: linear-gradient(90deg, rgba(20, 11, 15, .92), rgba(20, 11, 15, .55)); }

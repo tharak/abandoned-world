@@ -1,7 +1,8 @@
 // Full-page screens: title, briefing, debrief, settings and the rest.
 import { CAST } from '../sim/cast.js';
 import { MISSIONS } from '../sim/missions.js';
-import { UPGRADES, COSTS } from '../sim/upgrades.js';
+import { UPGRADES, COSTS, blurb } from '../sim/upgrades.js';
+import { known, listed } from '../sim/known.js';
 import { DIFFICULTY } from '../sim/sim.js';
 import { GameMap } from '../sim/map.js';
 import { portrait } from './portraits.js';
@@ -40,7 +41,7 @@ export function title(save, act) {
 }
 
 export function difficulty(current, act) {
-  const text = { recruit: 'Fewer harrows, softer bites. For the story.', regular: 'The way it is meant to feel. Expect to lose people and go back for them.', veteran: 'More of everything. Buy upgrades and use the dark.' };
+  const text = { recruit: 'Fewer enemies, lighter wounds. For the story.', regular: 'The way it is meant to feel. Expect to lose people and go back for them.', veteran: 'More of everything. Buy upgrades and use the dark.' };
   show(`<div class="sheet veil"><header><h2>New campaign</h2></header><main><div class="list">${Object.entries(DIFFICULTY).map(([id, d]) => `<button data-do="pick:${id}" ${id === current ? 'data-first' : ''}><div><b>${d.name}</b><span>${text[id]}</span></div></button>`).join('')}</div></main><footer><button class="go quiet" data-do="back">Back</button></footer></div>`, act);
 }
 
@@ -51,7 +52,7 @@ export function missions(save, act) {
 export function briefing(index, act) {
   const m = MISSIONS[index];
   show(`<div class="sheet"><header><div><p>Mission ${index + 1} of ${MISSIONS.length}, ${m.place}</p><h2>${m.name}</h2></div></header>
-    <main class="brief"><div class="talk">${talk(m.brief)}</div><div class="scan"><canvas width="900" height="620" aria-label="Map of the area"></canvas><ol>${m.stages.slice(0, 3).map((s) => `<li>${s.goal}</li>`).join('')}</ol></div></main>
+    <main class="brief"><div class="talk">${talk(m.brief)}</div><div class="scan"><canvas width="900" height="620" aria-label="Map of the area"></canvas><ol>${listed(m).map((goal) => `<li>${goal}</li>`).join('')}</ol></div></main>
     <footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="go" data-first>Land the squad</button></footer></div>`, act);
   drawScan(root.querySelector('canvas'), m);
 }
@@ -84,10 +85,10 @@ export function debrief(index, sim, save, act) {
   const m = MISSIONS[index], s = sim.stats, last = index === MISSIONS.length - 1;
   const shop = () => UPGRADES.map((u) => {
     const lvl = save.upgrades[u.id], cost = COSTS[lvl];
-    return `<button data-do="buy:${u.id}" ${lvl >= 3 || save.parts < cost ? 'disabled' : ''}><b>${u.name}<span class="pips">${[0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</span></b><p>${u.text}</p><span class="cost">${lvl >= 3 ? 'Complete' : `${cost} salvage`}</span></button>`;
+    return `<button data-do="buy:${u.id}" ${lvl >= 3 || save.parts < cost ? 'disabled' : ''}><b>${u.name}<span class="pips">${[0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</span></b><p>${blurb(u, known(save))}</p><span class="cost">${lvl >= 3 ? 'Complete' : `${cost} salvage`}</span></button>`;
   }).join('');
   show(`<div class="sheet"><header><div><p>${m.place}</p><h2>${m.name}: done</h2></div></header><main>
-    <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div><div><b>${s.gleaners}</b><span>gleaners killed</span></div><div><b>${s.shots ? Math.round((s.hits / s.shots) * 100) : 0}%</b><span>your accuracy</span></div><div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
+    <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div>${s.gleaners ? `<div><b>${s.gleaners}</b><span>gleaners killed</span></div>` : ''}<div><b>${s.shots ? Math.round((s.hits / s.shots) * 100) : 0}%</b><span>your accuracy</span></div><div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
     <div class="talk">${talk(m.after)}</div>
     ${last ? '' : `<div><div class="section"><h3>Spend salvage on the squad</h3><span id="parts">${save.parts} salvage</span></div><div class="shop">${shop()}</div></div>`}
     </main><footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="next" data-first>${last ? 'Leave Fallow' : `Next: ${MISSIONS[index + 1].name}`}</button></footer></div>`, {
@@ -108,10 +109,20 @@ export function pause(sim, act) {
   show(`<div class="sheet veil"><header><div><p>${sim.mission.name}</p><h2>Paused</h2></div></header><main><div class="list"><button data-do="resume" data-first><b>Resume</b></button><button data-do="retry"><b>Restart from the last checkpoint</b></button><button data-do="controls"><b>How to play</b></button><button data-do="settings"><b>Settings</b></button><button data-do="back"><b>Leave to the main menu</b></button></div></main><footer></footer></div>`, act);
 }
 
-export function controls(act) {
+// Only explains what the player has already run into.
+const tips = (k) => [
+  k.harrows
+    ? ['Harrows follow light', 'With lamps on they spot you from across a field. With lamps off you can walk to within a few metres. A flare pulls every harrow nearby, so throw one, then throw a grenade after it.']
+    : ['Light works both ways', 'With lamps on you see further, and you can be seen from across a field. With lamps off you can get much closer to whatever is out there. A thrown flare draws attention away from you.'],
+  k.gleaners && ['Gleaners hide from it', 'They are almost invisible until a lamp or a flare finds them. When the radio hisses, one is close. Keep lamps on it, and step back or shove when the wire lights up.'],
+  k.stalker && !k.gleaners && ['Something hides from it', 'It is almost invisible until a lamp or a flare finds it. When the radio hisses, it is close. Keep lamps on it, and step back or shove when the wire lights up.'],
+  ['Nobody is lost at once', 'A downed marine has 32 seconds. Hold Use beside them, or let the squad do it. If you go down you take over whoever is still standing.'],
+].filter(Boolean).map(([head, text]) => `<div><h3>${head}</h3><p>${text}</p></div>`).join('');
+
+export function controls(save, act) {
   const rows = [['W A S D', 'Move'], ['Mouse', 'Aim, left button fires'], ['Right button or G', 'Grenade'], ['Q', 'Flare'], ['F', 'Squad lamps on or off'], ['Space', 'Shove'], ['Shift', 'Sprint'], ['E (hold)', 'Use, revive, set charges'], ['C', 'Squad holds or follows'], ['1 to 4, Tab', 'Switch marine'], ['R', 'Reload'], ['Esc', 'Pause']];
   show(`<div class="sheet veil"><header><h2>How to play</h2></header><main>
-    <div class="tips"><div><h3>Harrows follow light</h3><p>With lamps on they spot you from across a field. With lamps off you can walk to within a few metres. A flare pulls every harrow nearby, so throw one, then throw a grenade after it.</p></div><div><h3>Gleaners hide from it</h3><p>They are almost invisible until a lamp or a flare finds them. When the radio hisses, one is close. Keep lamps on it, and step back or shove when the wire lights up.</p></div><div><h3>Nobody is lost at once</h3><p>A downed marine has 32 seconds. Hold Use beside them, or let the squad do it. If you go down you take over whoever is still standing.</p></div></div>
+    <div class="tips">${tips(known(save))}</div>
     <div class="keys">${rows.map(([k, v]) => `<div><b>${k}</b><span>${v}</span></div>`).join('')}</div>
     <p style="color:var(--dust);max-width:46em">On a gamepad: sticks move and aim, right trigger fires, left trigger sprints, bumpers throw, X uses, Y toggles lamps, B shoves. On a touch screen: drag on the left half to move and on the right half to aim and fire.</p>
     </main><footer><button class="go" data-do="back" data-first>Back</button></footer></div>`, act);

@@ -95,7 +95,7 @@ export class View {
     engine.jump(sim.leader.x, sim.leader.y);
   }
 
-  body(b) { b.drawn = true; this.harrows.drop(b.x, b.y, b.a, 1, b.cut); this.fx.splat(b.x, b.y, 1.7, ICHOR[0]); }
+  body(b) { b.drawn = true; this.harrows.drop(b.x, b.y, b.a, 1, b.cut); this.fx.splat(b.x, b.y, 1.3, ICHOR[0]); }
 
   on(e) {
     const { fx, engine } = this;
@@ -108,7 +108,7 @@ export class View {
         l.intensity = e.mine ? 34 : 18;
         const a = Math.atan2(e.y1 - e.y, e.x1 - e.x);
         fx.hot.add({ x: e.x + Math.cos(a) * 0.6, y: 1.24, z: e.y + Math.sin(a) * 0.6, vx: 0, vy: 0, vz: 0, life: 0.05, r: 2.2, gr: 1.4, b: 0.6, a: 1, s0: 0.75, s1: 0.4 });
-        if (e.hit === 'harrow') { fx.sparks(e.x1, 0.42, e.y1, 5, EMBER, 5, 0.4, 0.13, a, 1.6); if (Math.random() < 0.35) fx.splat(e.x1 + Math.cos(a) * 0.8, e.y1 + Math.sin(a) * 0.8, 0.7 + Math.random() * 0.7, ICHOR[1]); }
+        if (e.hit === 'harrow') { fx.sparks(e.x1, 0.26, e.y1, 5, EMBER, 5, 0.4, 0.13, a, 1.6); if (Math.random() < 0.35) fx.splat(e.x1 + Math.cos(a) * 0.8, e.y1 + Math.sin(a) * 0.8, 0.7 + Math.random() * 0.7, ICHOR[1]); }
         else if (e.hit === 'gleaner') fx.sparks(e.x1, 1.7, e.y1, 6, PEARL, 7, 0.35, 0.13, a + Math.PI, 2);
         else if (e.hit === 'wall') { fx.sparks(e.x1, 1, e.y1, 3, [1.8, 1.2, 0.7], 4, 0.22, 0.09, a + Math.PI, 2.2); fx.puff(e.x1, 1, e.y1, 1, [0.42, 0.36, 0.34], { s0: 0.2, s1: 0.8, a: 0.3, life: 0.5 }); }
         if (e.mine) engine.shake = Math.min(1, engine.shake + 0.09);
@@ -116,14 +116,14 @@ export class View {
       }
       case 'kill':
         this.harrows.drop(e.x, e.y, e.a, e.size, e.cut, e.dir);
-        fx.splat(e.x + Math.cos(e.dir) * 0.5, e.y + Math.sin(e.dir) * 0.5, 1.3 + Math.random() * 0.8, ICHOR[Math.floor(Math.random() * 3)]);
-        fx.sparks(e.x, 0.5, e.y, e.cut ? 22 : 14, e.cut ? PEARL : EMBER, 6, 0.55, 0.16, e.dir, 3.4);
-        fx.puff(e.x, 0.4, e.y, 2, [0.3, 0.12, 0.09], { s0: 0.4, s1: 1.4, a: 0.4, life: 0.6 });
+        fx.splat(e.x + Math.cos(e.dir) * 0.5, e.y + Math.sin(e.dir) * 0.5, 0.95 + Math.random() * 0.7, ICHOR[Math.floor(Math.random() * 3)]);
+        fx.sparks(e.x, 0.3, e.y, e.cut ? 18 : 11, e.cut ? PEARL : EMBER, 6, 0.55, 0.16, e.dir, 3.4);
+        fx.puff(e.x, 0.25, e.y, 2, [0.3, 0.12, 0.09], { s0: 0.3, s1: 1, a: 0.4, life: 0.6 });
         break;
       case 'erupt': case 'dive':
         fx.puff(e.x, 0.1, e.y, 9, DUST, { speed: 2.6, s0: 0.45, s1: 1.5, a: 0.5, life: 1.1, rise: 2.4 });
         fx.sparks(e.x, 0.1, e.y, 9, [0.42, 0.28, 0.2], 5, 0.7, 0.16);
-        fx.splat(e.x, e.y, 1.7, '#24171a');
+        fx.splat(e.x, e.y, 1.3, '#24171a');
         break;
       case 'boom':
         this.blast.position.set(e.x, 1.8, e.y); this.blast.intensity = 420;

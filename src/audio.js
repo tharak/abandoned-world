@@ -80,12 +80,15 @@ export class Sound {
       case 'erupt': case 'dive':
         if (!this.ready('erupt', 0.09)) return;
         this.hiss({ freq: 160, to: 620, q: 0.8, peak: 0.42 * near, tail: 0.42, pan });
-        this.chirr(near * 0.8, pan, 0.18);
+        this.croak(near * 0.8, pan, 0.18);
         break;
-      case 'alert': if (this.ready('alert', 0.4)) this.chirr(near, pan); break;
-      case 'lunge': if (this.ready('lunge', 0.12)) this.chirr(near * 0.8, pan); break;
+      case 'alert': if (this.ready('alert', 0.4)) this.croak(near, pan); break;
+      case 'lunge': if (this.ready('lunge', 0.12)) this.croak(near * 0.8, pan); break;
+      case 'croak': if (this.ready('croak', 0.5)) this.croak(near * 0.95, pan); break;
+      case 'land': if (near > 0.15 && this.ready('land', 0.05)) this.hiss({ freq: 380 + R() * 160, to: 130, q: 0.9, peak: 0.13 * near, tail: 0.05, pan }); break;
       case 'bite':
         if (!this.ready('bite', 0.08)) return;
+        for (const d of [0, 0.035]) this.hiss({ freq: 3400, to: 1900, q: 3, peak: 0.26 * near, tail: 0.025, pan, delay: d });
         this.hiss({ freq: 700, to: 190, q: 1.1, peak: 0.42 * near, tail: 0.13, pan });
         this.tone({ freq: 118, to: 48, type: 'square', peak: 0.2 * near, tail: 0.12, pan, cut: 700 });
         break;
@@ -122,10 +125,14 @@ export class Sound {
 
   click(delay, freq) { this.hiss({ freq, q: 5, peak: 0.3, tail: 0.035, delay }); }
 
-  chirr(k, pan, delay = 0) {
+  // A small throat, rattling: quick low pulses that swell and rise.
+  croak(k, pan, delay = 0) {
     if (k < 0.03) return;
-    const base = 290 + R() * 170;
-    for (let i = 0; i < 4 + R() * 4; i++) this.tone({ freq: base * (1 + i * 0.09), to: base * 0.8, type: 'sawtooth', peak: 0.1 * k, tail: 0.045, pan, delay: delay + i * 0.034, cut: 2100 });
+    const base = 120 + R() * 90, n = 6 + Math.floor(R() * 5), gap = 0.022 + R() * 0.01;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1), peak = k * (0.06 + 0.1 * Math.sin(Math.PI * (0.2 + u * 0.7)));
+      this.tone({ freq: base * (1 + u * 0.35), to: base * 0.85, type: 'sawtooth', peak, tail: 0.026, pan, delay: delay + i * gap, cut: 850 + u * 700 });
+    }
   }
 
   ui(kind = 'tap') { if (!this.ctx) return; kind === 'go' ? [330, 495].forEach((f, i) => this.tone({ freq: f, type: 'triangle', peak: 0.14, tail: 0.25, delay: i * 0.08 })) : this.tone({ freq: 620, type: 'triangle', peak: 0.07, tail: 0.05 }); }

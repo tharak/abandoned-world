@@ -96,10 +96,10 @@ export class MarineView {
 }
 
 // ---------------------------------------------------------------- harrows
-// A lean four-legged runner, knee high. Slate hide, a blunt bone mask with no
-// eyes, a row of light-sensing pits, rake claws, and an ember line down the back.
-const HIDE = '#5b5661', HIDE_DARK = '#423e49', HIDE_LIGHT = '#77707a', BONE = '#d8ccb8', CLAW = '#efe5d2';
-const HIPS = { fl: [0.27, 0.43, 0.13], fr: [0.27, 0.43, -0.13], bl: [-0.3, 0.45, 0.12], br: [-0.3, 0.45, -0.12] };
+// A squat hopper, boot high and mostly mouth. The lower jaw juts past the upper,
+// so its ring of teeth shows from above. Bulging amber eyes find the light, and
+// ember warts on the back give one away in the dark.
+const SKIN = '#7f8743', SKIN_DARK = '#434a28', SKIN_LIGHT = '#a3a657', BELLY = '#cdc08d', GUM = '#74202a', TOOTH = '#f6efdc';
 
 // A tapered limb between two points.
 function limb(b, from, to, r0, r1, color, sides = 6) {
@@ -107,56 +107,86 @@ function limb(b, from, to, r0, r1, color, sides = 6) {
   const g = new THREE.CylinderGeometry(r1, r0, len, sides).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
   b.add(g, color, ...from);
 }
-const egg = (b, color, x, y, z, sx, sy, sz, tilt = 0) => b.add(new THREE.SphereGeometry(1, 12, 9), color, x, y, z, 0, 0, tilt, [sx, sy, sz]);
+const egg = (b, color, x, y, z, sx, sy, sz, tilt = 0) => b.add(new THREE.SphereGeometry(1, 14, 10), color, x, y, z, 0, 0, tilt, [sx, sy, sz]);
 
-function harrowParts() {
-  const body = new Batch(), mask = new Batch(), seams = new Batch(), pits = new Batch(), tail = new Batch();
-  egg(body, HIDE, 0.17, 0.47, 0, 0.25, 0.185, 0.155, 0.12); // deep chest
-  egg(body, HIDE_DARK, -0.09, 0.47, 0, 0.21, 0.115, 0.1); // narrow waist
-  egg(body, HIDE, -0.3, 0.48, 0, 0.18, 0.145, 0.13, -0.1); // haunch
-  for (const s of [-1, 1]) { egg(body, HIDE_LIGHT, 0.24, 0.47, s * 0.12, 0.11, 0.13, 0.06, 0.3); egg(body, HIDE_LIGHT, -0.31, 0.46, s * 0.11, 0.12, 0.13, 0.055, -0.3); }
-  limb(body, [0.33, 0.52, 0], [0.54, 0.57, 0], 0.095, 0.07, HIDE_DARK, 8);
-  // The mask is modelled round its own pivot, at the end of the neck.
-  egg(mask, BONE, 0.06, 0.03, 0, 0.13, 0.075, 0.095, -0.15);
-  mask.add(new THREE.CylinderGeometry(0.045, 0.088, 0.26, 7).rotateZ(-Math.PI / 2), BONE, 0.23, 0.005, 0, 0, 0, -0.16, [1, 0.62, 1]);
-  mask.add(new THREE.CylinderGeometry(0.025, 0.06, 0.25, 6).rotateZ(-Math.PI / 2), HIDE_DARK, 0.18, -0.075, 0, 0, 0, -0.3, [1, 0.5, 1]);
-  for (const s of [-1, 1]) for (const k of [0, 1, 2]) pits.add(new THREE.SphereGeometry(0.019, 6, 5), '#ff9a55', 0.09 + k * 0.06, 0.075 - k * 0.014, s * (0.066 - k * 0.012));
-  // Seen from above, this line is what gives one away in the dark.
-  for (const [x, y, l] of [[0.31, 0.655, 0.1], [0.17, 0.665, 0.12], [0.01, 0.612, 0.12], [-0.15, 0.592, 0.11], [-0.3, 0.632, 0.12]]) seams.add(new THREE.CapsuleGeometry(0.026, l, 3, 6).rotateZ(Math.PI / 2), '#ff5a2e', x, y, 0);
-  for (let i = 0; i < 4; i++) limb(tail, [-i * 0.14, -i * i * 0.012, 0], [-(i + 1) * 0.14, -((i + 1) ** 2) * 0.012, 0], 0.045 - i * 0.01, 0.036 - i * 0.01, i % 2 ? HIDE_DARK : HIDE, 6);
-  // Legs hang from their own hips, so each can swing.
-  const fore = (s) => {
-    const b = new Batch();
-    limb(b, [0, 0.02, 0], [-0.07, -0.2, s * 0.035], 0.055, 0.036, HIDE);
-    limb(b, [-0.07, -0.2, s * 0.035], [0.03, -0.4, s * 0.045], 0.034, 0.022, HIDE_DARK);
-    for (const k of [-1, 0, 1]) limb(b, [0.02, -0.395, s * 0.045 + k * 0.012], [0.13, -0.42, s * 0.045 + k * 0.045], 0.014, 0.004, CLAW, 4);
-    return b;
-  };
-  const hind = (s) => {
-    const b = new Batch();
-    limb(b, [0, 0.02, 0], [0.09, -0.18, s * 0.035], 0.072, 0.042, HIDE);
-    limb(b, [0.09, -0.18, s * 0.035], [-0.11, -0.29, s * 0.045], 0.038, 0.024, HIDE_DARK);
-    limb(b, [-0.11, -0.29, s * 0.045], [-0.05, -0.42, s * 0.05], 0.022, 0.018, HIDE_DARK);
-    for (const k of [-1, 1]) limb(b, [-0.055, -0.42, s * 0.05 + k * 0.012], [0.03, -0.44, s * 0.05 + k * 0.035], 0.013, 0.004, CLAW, 4);
-    return b;
-  };
-  return { body, mask, seams, pits, tail, fl: fore(1), fr: fore(-1), bl: hind(1), br: hind(-1) };
+// Teeth round the front of an oval jaw, leaning outwards, long and short by turns.
+function teeth(b, n, cx, y, rx, rz, len, lean, rise) {
+  for (let i = 0; i < n; i++) {
+    const f = ((i / (n - 1)) * 2 - 1) * 1.3, c = Math.cos(f), s = Math.sin(f), l = len * (i % 2 ? 0.68 : 1);
+    limb(b, [cx + c * rx, y, s * rz], [cx + c * (rx + lean * l), y + rise * l, s * (rz + lean * l)], 0.019, 0.002, TOOTH, 5);
+  }
 }
 
-const NECK = [0.55, 0.57, 0], RUMP = [-0.44, 0.52, 0];
-const SCALE = 1.06;
+function harrowParts() {
+  const body = new Batch(), head = new Batch(), jaw = new Batch(), eyes = new Batch(), warts = new Batch();
+  const thigh = new Batch(), shin = new Batch(), foot = new Batch(), arm = new Batch();
+  egg(body, SKIN, -0.07, 0.185, 0, 0.235, 0.125, 0.19, 0.28); // back, sloping up to the head
+  egg(body, BELLY, -0.03, 0.14, 0, 0.21, 0.1, 0.178, 0.2);
+  for (const [x, y, z, r] of [[-0.13, 0.262, 0.085, 0.05], [-0.03, 0.296, -0.095, 0.045], [-0.2, 0.226, -0.06, 0.045], [0.02, 0.306, 0.06, 0.035]]) egg(body, SKIN_DARK, x, y, z, r * 1.25, 0.012, r, 0.3);
+  for (const s of [-1, 1]) for (const [x, y, z, r] of [[0.03, 0.312, 0.035, 0.02], [-0.06, 0.301, 0.05, 0.026], [-0.15, 0.27, 0.045, 0.024], [-0.23, 0.215, 0.035, 0.018]]) warts.add(new THREE.SphereGeometry(r, 7, 5), '#ff5a2e', x, y, z * s);
+  // Head and jaw both turn about the corner of the mouth.
+  egg(head, SKIN, 0.09, 0.05, 0, 0.165, 0.08, 0.2, -0.12);
+  egg(head, GUM, 0.09, 0.012, 0, 0.15, 0.03, 0.18);
+  egg(head, SKIN_DARK, 0.12, 0.118, 0, 0.06, 0.016, 0.07, -0.2);
+  for (const s of [-1, 1]) {
+    egg(head, SKIN_LIGHT, 0.06, 0.112, s * 0.118, 0.064, 0.055, 0.056);
+    eyes.add(new THREE.SphereGeometry(0.046, 10, 8), '#ffb23a', 0.076, 0.136, s * 0.128);
+    eyes.add(new THREE.SphereGeometry(1, 8, 6), '#1a0d08', 0.094, 0.152, s * 0.142, 0, s * -0.5, 0, [0.03, 0.03, 0.011]);
+    limb(head, [0.243, 0.07, s * 0.035], [0.25, 0.078, s * 0.036], 0.011, 0.008, SKIN_DARK, 5);
+  }
+  teeth(head, 9, 0.085, 0.015, 0.155, 0.185, 0.055, 0.15, -1);
+  egg(jaw, BELLY, 0.095, -0.035, 0, 0.19, 0.05, 0.215);
+  egg(jaw, SKIN, 0.095, -0.012, 0, 0.196, 0.024, 0.222);
+  egg(jaw, GUM, 0.095, 0.002, 0, 0.168, 0.022, 0.192);
+  teeth(jaw, 13, 0.095, 0.0, 0.18, 0.205, 0.088, 0.5, 0.85);
+  // Limbs lie along +x and are the same on both sides; pose() aims them.
+  egg(thigh, SKIN, 0.1, 0, 0, 0.135, 0.062, 0.058);
+  for (const x of [0.06, 0.14]) egg(thigh, SKIN_DARK, x, 0.012, 0, 0.018, 0.056, 0.058);
+  limb(shin, [0, 0, 0], [0.27, 0, 0], 0.038, 0.021, SKIN, 7);
+  egg(shin, SKIN_DARK, 0.12, 0.004, 0, 0.016, 0.034, 0.034);
+  limb(foot, [0, 0, 0], [0.12, 0, 0], 0.024, 0.02, SKIN_LIGHT);
+  foot.add(new THREE.CylinderGeometry(0.082, 0.02, 0.12, 8).rotateZ(-Math.PI / 2), SKIN_DARK, 0.165, 0, 0, 0, 0, 0, [1, 0.12, 1]);
+  for (const k of [-1, 0, 1]) { limb(foot, [0.11, 0.004, k * 0.012], [0.225, 0.004, k * 0.075], 0.015, 0.012, SKIN_LIGHT, 5); limb(foot, [0.225, 0.004, k * 0.075], [0.262, -0.004, k * 0.09], 0.011, 0.002, TOOTH, 4); }
+  limb(arm, [0, 0, 0], [0.2, 0, 0], 0.036, 0.023, SKIN);
+  for (const k of [-1, 0, 1]) limb(arm, [0.192, 0, 0], [0.206, 0.072, k * 0.05], 0.014, 0.005, SKIN_LIGHT, 5);
+  return { body, head, jaw, eyes, warts, thigh, shin, foot, arm };
+}
+
+// Where limbs join, and which way each segment points when folded to sit,
+// thrown out behind in a hop, and limp. z is mirrored for the other side.
+const MOUTH = [0.1, 0.2, 0], HIP = [-0.17, 0.17, 0.115], SHOULDER = [0.08, 0.15, 0.15];
+const LONG = { thigh: 0.22, shin: 0.27 };
+const LEG = {
+  sit: { thigh: [0.62, 0.42, 0.66], shin: [-0.62, -0.78, 0.02], foot: [0.84, -0.06, 0.54] },
+  fly: { thigh: [-0.9, -0.1, 0.42], shin: [-0.96, -0.16, 0.2], foot: [-0.94, -0.26, 0.2] },
+  limp: { thigh: [-0.25, 0.1, 0.96], shin: [-0.8, -0.12, -0.35], foot: [-0.7, 0.05, 0.7] },
+};
+const ARM = { sit: [0.36, -0.73, 0.56], tuck: [-0.6, -0.4, 0.62], reach: [0.82, -0.42, 0.36], limp: [0.35, 0.1, 0.93] };
+const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const ease = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
+
+// Point a limb from `at` along `dir` (mirrored for side -1), keeping its top up.
+function aim(out, at, dir, side) {
+  X.set(dir[0], dir[1], dir[2] * side).normalize();
+  Z.crossVectors(X, UP).normalize();
+  Y.crossVectors(Z, X);
+  return out.makeBasis(X, Y, Z).setPosition(at[0], at[1], at[2] * side);
+}
+// The far end of that limb, still unmirrored.
+const tip = (at, dir, len) => { const k = len / Math.hypot(...dir); return at.map((v, i) => v + dir[i] * k); };
 
 export class HarrowsView {
-  constructor(max = 130, dead = 220) {
+  constructor(max = 150, dead = 260) {
     this.max = max;
     this.DEAD = dead;
     this.CUT = 90;
     this.group = new THREE.Group();
     const parts = harrowParts();
-    const hide = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.05 });
+    const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.02 });
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
     // Darker than the living, so the eye goes to what still moves.
-    const cold = new THREE.MeshStandardMaterial({ vertexColors: true, color: '#857c84', roughness: 0.85 });
+    const cold = new THREE.MeshStandardMaterial({ vertexColors: true, color: '#625c5a', roughness: 0.85 });
     const inst = (geo, mat, n, cast) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -167,16 +197,21 @@ export class HarrowsView {
       this.group.add(m);
       return m;
     };
-    const lit = new Set(['seams', 'pits']);
-    this.live = Object.fromEntries(Object.entries(parts).map(([k, b]) => [k, inst(b.geometry(), lit.has(k) ? glow : hide, max, !lit.has(k) && k !== 'tail')]));
+    const lit = new Set(['eyes', 'warts']), pairs = new Set(['thigh', 'shin', 'foot', 'arm']);
+    this.live = Object.fromEntries(Object.entries(parts).map(([k, b]) => [k, inst(b.geometry(), lit.has(k) ? glow : skin, pairs.has(k) ? max * 2 : max, !lit.has(k) && k !== 'arm')]));
 
     // Carcasses are the same parts, posed limp and merged. A cut one is sorted
     // into front and back halves.
-    const limp = new Batch();
-    const pose = (b, at, rz) => b.parts.forEach((g) => limp.parts.push(g.clone().rotateZ(rz).translate(...at)));
-    pose(parts.body, [0, 0, 0], 0); pose(parts.mask, NECK, -0.5); pose(parts.tail, RUMP, -0.25);
-    pose(parts.fl, HIPS.fl, 0.75); pose(parts.fr, HIPS.fr, 0.3); pose(parts.bl, HIPS.bl, -0.7); pose(parts.br, HIPS.br, -0.2);
-    const half = (sign) => { const b = new Batch(); b.parts = limp.parts.map((g) => g.clone()).filter((g) => { g.computeBoundingSphere(); return Math.sign(g.boundingSphere.center.x + 0.02) === sign; }); return b.geometry(); };
+    const limp = new Batch(), m = new THREE.Matrix4();
+    const lay = (b, matrix) => b.parts.forEach((g) => limp.parts.push(g.clone().applyMatrix4(matrix)));
+    const hinge = (rz) => new THREE.Matrix4().makeRotationZ(rz).setPosition(...MOUTH);
+    lay(parts.body, m.identity()); lay(parts.head, hinge(0.4)); lay(parts.jaw, hinge(-0.3));
+    for (const side of [-1, 1]) {
+      const { thigh, shin, foot } = LEG.limp, knee = tip(HIP, thigh, LONG.thigh), ankle = tip(knee, shin, LONG.shin);
+      lay(parts.thigh, aim(m, HIP, thigh, side)); lay(parts.shin, aim(m, knee, shin, side)); lay(parts.foot, aim(m, ankle, foot, side));
+      lay(parts.arm, aim(m, SHOULDER, ARM.limp, side));
+    }
+    const half = (sign) => { const b = new Batch(); b.parts = limp.parts.map((g) => g.clone()).filter((g) => { g.computeBoundingSphere(); return Math.sign(g.boundingSphere.center.x - 0.03) === sign; }); return b.geometry(); };
     this.dead = inst(limp.geometry(), cold, dead, false);
     this.front = inst(half(1), cold, this.CUT, false);
     this.back = inst(half(-1), cold, this.CUT, false);
@@ -185,65 +220,82 @@ export class HarrowsView {
     this.o = new THREE.Object3D();
     this.o.rotation.order = 'YXZ'; // heading, then roll about the spine
     this.p = new THREE.Object3D();
-    this.p.add((this.c = new THREE.Object3D()));
+    this.p.rotation.order = 'YXZ';
+    this.l = new THREE.Matrix4();
+    this.w = new THREE.Matrix4();
+    this.e = new THREE.Euler();
     this.col = new THREE.Color();
-    for (const m of Object.values(this.live)) for (let i = 0; i < max; i++) m.setColorAt(i, this.col.setScalar(1));
+    for (const mesh of Object.values(this.live)) for (let i = 0; i < mesh.instanceMatrix.count; i++) mesh.setColorAt(i, this.col.setScalar(1));
   }
 
   update(dt, sim, t) {
-    const { live, p, c, col } = this;
+    const { live, p, l, w, e, col } = this;
     const n = Math.min(this.max, sim.harrows.length);
     for (let i = 0; i < n; i++) {
-      const h = sim.harrows[i], speed = Math.hypot(h.vx, h.vy);
-      const up = h.rise > 0 ? 1 - h.rise / 0.75 : 1, leap = h.lunge > 0 ? 1 : 0;
-      // Slow: a diagonal walk. Fast: a bound, fore pair against hind pair.
-      const run = Math.min(1, speed / 3), bound = Math.max(0, Math.min(1, (speed - 1.6) / 1.6)), ph = h.step * (6.4 - bound * 2.2);
-      p.position.set(h.x, (up - 1) * 0.7 + leap * 0.22 + Math.max(0, Math.sin(ph + 0.6)) * 0.07 * bound, h.y);
-      p.rotation.set(0, -h.a, h.rise > 0 ? 0.9 * (1 - up) : leap ? 0.22 : Math.cos(ph + 0.6) * 0.13 * bound);
-      p.scale.setScalar(h.size * SCALE);
+      const h = sim.harrows[i], stunned = h.stun > 0;
+      const up = h.rise > 0 ? 1 - h.rise / 0.75 : 1, flying = h.air > 0;
+      const u = flying ? 1 - h.air / h.flight : 0; // 0 as it leaves the ground, 1 as it lands
+      const out = h.rise > 0 ? 0.7 * (1 - up) : flying ? ease(u / 0.22) * (1 - 0.9 * ease((u - 0.58) / 0.42)) * (h.aware ? 1 : 0.7) : stunned ? 0.45 : 0;
+      // Squash on landing, and again just before the next spring.
+      const squash = flying || h.rise > 0 ? 0 : Math.max(Math.exp(-h.still * 13), h.want && h.rest < 0.1 ? 1 - Math.max(0, h.rest) / 0.1 : 0);
+      const breath = Math.sin(t * (h.aware ? 9 : 3) + h.id * 1.7) * 0.025, size = h.size;
+      p.position.set(h.x, (up - 1) * 0.45 + (flying ? 4 * h.top * u * (1 - u) : 0) + (h.rise > 0 ? Math.sin(up * Math.PI) * 0.3 : 0), h.y);
+      p.rotation.set(stunned ? Math.sin(h.stun * 11) * 0.8 : 0, -h.a, h.rise > 0 ? 1.1 * (1 - up) : flying ? 0.5 - u * 0.95 : 0);
+      p.scale.set(size * (1 + squash * 0.1), size * (1 - squash * 0.26 + breath + (flying ? 0.05 : 0)), size * (1 + squash * 0.12 + breath));
       p.updateMatrix();
-      const put = (mesh, at, rz = 0, ry = 0) => { c.position.set(...at); c.rotation.set(0, ry, rz); p.updateMatrixWorld(true); mesh.setMatrixAt(i, c.matrixWorld); };
-      const O = [0, 0, 0], reach = 0.3 + run * 0.55;
-      put(live.body, O);
-      put(live.seams, O);
-      const sniff = h.aware ? 0 : Math.sin(t * 1.3 + h.id * 1.7), nod = h.aware ? -0.08 - Math.cos(ph) * 0.1 * bound + (h.cool > 0.5 ? 0.45 : 0) : -0.5 + Math.sin(t * 2.1 + h.id) * 0.14;
-      put(live.mask, NECK, nod, sniff * 0.45);
-      put(live.pits, NECK, nod, sniff * 0.45);
-      put(live.tail, RUMP, 0.12 + run * 0.12 + Math.sin(ph + 1) * 0.1 * bound, Math.sin(t * (h.aware ? 7 : 2) + h.id) * 0.3);
-      const swing = (offset) => Math.sin(ph + offset) * run * reach;
-      const walk = 1 - bound, PI = Math.PI;
-      put(live.fl, HIPS.fl, leap ? 1 : swing(0));
-      put(live.fr, HIPS.fr, leap ? 0.8 : swing(walk * PI + bound * 0.5));
-      put(live.bl, HIPS.bl, leap ? -0.95 : swing(walk * PI + bound * (PI - 0.2)));
-      put(live.br, HIPS.br, leap ? -0.75 : swing(bound * (PI + 0.3)));
+      const put = (mesh, k) => mesh.setMatrixAt(k, w.multiplyMatrices(p.matrix, l));
+
+      l.identity();
+      put(live.body, i);
+      put(live.warts, i);
+
+      // Mouth: a crack at rest, wide on the way to a bite, shut just after one.
+      const bit = h.aware && h.cool > 0.6, open = bit ? 0 : h.lunge > 0 ? 1.1 : h.aware ? 0.3 + (flying ? 0.35 : Math.max(0, Math.sin(t * 13 + h.id)) * 0.18) : 0.05;
+      const look = h.aware ? 0 : Math.sin(t * 0.9 + h.id * 1.7) * 0.28;
+      l.makeRotationFromEuler(e.set(0, look, open * 0.55)).setPosition(...MOUTH);
+      put(live.head, i);
+      put(live.eyes, i);
+      l.makeRotationFromEuler(e.set(0, look, -open * 0.4)).setPosition(...MOUTH);
+      put(live.jaw, i);
+
+      const thigh = mix(LEG.sit.thigh, LEG.fly.thigh, out), shin = mix(LEG.sit.shin, LEG.fly.shin, out), foot = mix(LEG.sit.foot, LEG.fly.foot, out);
+      const arm = flying ? mix(mix(ARM.sit, ARM.tuck, ease(u / 0.25)), ARM.reach, ease((u - 0.5) / 0.35)) : ARM.sit;
+      const knee = tip(HIP, thigh, LONG.thigh), ankle = tip(knee, shin, LONG.shin);
+      for (let side = 0; side < 2; side++) {
+        const s = side ? 1 : -1, k = i * 2 + side;
+        aim(l, HIP, thigh, s); put(live.thigh, k);
+        aim(l, knee, shin, s); put(live.shin, k);
+        aim(l, ankle, foot, s); put(live.foot, k);
+        aim(l, SHOULDER, arm, s); put(live.arm, k);
+      }
+
       col.setScalar(1 + h.hit * 3);
-      for (const k of ['body', 'mask', 'tail', 'fl', 'fr', 'bl', 'br']) live[k].setColorAt(i, col);
-      col.setScalar((h.aware ? 2.5 + Math.sin(t * 9 + h.id) * 0.4 : 1.35 + Math.sin(t * 2 + h.id) * 0.35) + h.hit * 3);
-      live.seams.setColorAt(i, col);
-      live.pits.setColorAt(i, col);
+      for (const k of ['body', 'head', 'jaw']) live[k].setColorAt(i, col);
+      for (const k of ['thigh', 'shin', 'foot', 'arm']) { live[k].setColorAt(i * 2, col); live[k].setColorAt(i * 2 + 1, col); }
+      col.setScalar((h.aware ? 2.3 + Math.sin(t * 9 + h.id) * 0.4 : 1.3 + Math.sin(t * 2 + h.id) * 0.3) + h.hit * 3);
+      live.warts.setColorAt(i, col);
+      live.eyes.setColorAt(i, col.multiplyScalar(0.8));
     }
-    for (const m of Object.values(live)) { m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+    for (const m of Object.values(live)) { m.count = m.instanceMatrix.count > this.max ? n * 2 : n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
   }
 
-  // Carcasses stay, oldest replaced first.
+  // Carcasses stay, oldest replaced first. Most end up on their backs.
   drop(x, y, a, size, cut, dir = 0) {
-    const { o } = this, r = Math.random, side = r() < 0.5 ? -1 : 1;
-    const set = (mesh, i, ox, oz, roll) => {
-      // Lying on its side: the spine drops to about a chest's half width.
-      o.position.set(x + ox - Math.sin(a) * side * 0.3, 0.13, y + oz + Math.cos(a) * side * 0.3);
-      o.rotation.set(roll, -a, 0);
-      o.scale.setScalar(size * SCALE);
+    const { o } = this, r = Math.random, over = r() < 0.6;
+    const set = (mesh, i, ox, oz, tilt = 0) => {
+      o.position.set(x + ox, (over ? 0.27 : -0.05) * size, y + oz);
+      o.rotation.set((over ? Math.PI : 0) + (r() - 0.5) * 0.5 + tilt, -a, 0);
+      o.scale.setScalar(size);
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.count = Math.max(mesh.count, i + 1);
     };
-    const roll = -side * (1.42 + r() * 0.2);
     if (cut) {
-      const i = this.fallen.cut++ % this.CUT, d = 0.12 + r() * 0.2;
-      set(this.front, i, Math.cos(a) * d, Math.sin(a) * d, roll);
-      set(this.back, i, -Math.cos(a) * d, -Math.sin(a) * d, roll + side * 0.25);
-    } else set(this.dead, this.fallen.dead++ % this.DEAD, Math.cos(dir) * 0.3, Math.sin(dir) * 0.3, roll);
+      const i = this.fallen.cut++ % this.CUT, d = 0.1 + r() * 0.16;
+      set(this.front, i, Math.cos(a) * d, Math.sin(a) * d);
+      set(this.back, i, -Math.cos(a) * d, -Math.sin(a) * d, 0.2);
+    } else set(this.dead, this.fallen.dead++ % this.DEAD, Math.cos(dir) * 0.3, Math.sin(dir) * 0.3);
   }
 }
 

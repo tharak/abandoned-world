@@ -6,16 +6,18 @@ import { makeRng } from './rng.js';
 import { noUpgrades } from './upgrades.js';
 
 export const TICK = 1 / 60;
-export const MAX_HARROWS = 120;
+export const MAX_HARROWS = 140;
 
 // Metres per second. Harrows outrun a walking marine; a sprint just beats them.
+// A harrow's figure is its average over whole hops, rests included.
 export const PACE = {
   walk: 3.5, firing: 2.9, sprint: 5.1, regroup: 4.2,
-  harrow: [4.1, 4.9], lunge: 8.6, graze: 0.9,
+  harrow: [3.9, 4.7], lunge: 8.4,
   stalk: 3.3, evade: 4.8, close: 5.4, hunt: 5.4, fade: 5.6,
 };
-const BODY = 0.32; // harrow radius
-const PACK = 1.35; // small animals, so more of them
+const HOP = { flight: 0.34, rest: [0.11, 0.21] }; // seconds in the air, seconds between
+const BODY = 0.26; // harrow radius
+const PACK = 1.65; // small animals, so more of them
 
 export const DIFFICULTY = {
   recruit: { name: 'Recruit', hurt: 0.55, tough: 0.85, count: 0.75 },
@@ -147,12 +149,14 @@ export class Sim {
 
   addHarrow(x, y, o = {}) {
     const { rng } = this;
-    const max = 38 * this.level.tough;
+    const max = 34 * this.level.tough;
     const h = {
       kind: 'harrow', id: this.nextId++, x, y, a: rng.range(0, TAU), vx: 0, vy: 0, hp: max, max,
       rise: o.erupt ? 0.75 : 0, aware: !!o.aware, homeX: x, homeY: y, wander: rng.range(0, 3), goal: null,
       speed: rng.range(...PACE.harrow), cool: rng.range(0, 0.5), lunge: 0, lungeCool: rng.range(0.5, 2.5), think: rng.range(0, 0.25),
-      step: rng.range(0, 6), hit: 0, px: 0, py: 0, size: rng.range(0.88, 1.12), flee: o.flee ?? null,
+      // Hopping: air counts down a jump, rest the pause after it.
+      air: 0, flight: 1, top: 0, jx: 0, jy: 0, rest: rng.range(0, 0.6), next: 0.2, still: 1, want: false,
+      hit: 0, px: 0, py: 0, size: rng.range(0.86, 1.14), flee: o.flee ?? null,
     };
     this.harrows.push(h);
     if (o.erupt) this.emit('erupt', { x, y });
@@ -478,7 +482,7 @@ export class Sim {
       if (along < 0 || along > reach + r) return;
       if (Math.abs(ex * dy - ey * dx) < r) { reach = along; hit = e; }
     };
-    for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.5);
+    for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.45);
     if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm) test(g, 0.55);
     const x1 = m.x + dx * reach, y1 = m.y + dy * reach;
     const mine = m === this.leader;
@@ -500,7 +504,7 @@ export class Sim {
       if (d > 2.7 || h.rise > 0) continue;
       const a = Math.atan2(h.y - m.y, h.x - m.x);
       if (Math.abs(turnTo(m.a, a)) > 1.5) continue;
-      h.vx = Math.cos(a) * 15; h.vy = Math.sin(a) * 15; h.stun = 0.55; h.lunge = 0;
+      h.vx = Math.cos(a) * 15; h.vy = Math.sin(a) * 15; h.stun = 0.55; h.lunge = h.air = 0;
       this.hurtHarrow(h, 9, a, m);
     }
     if (!this.truce) for (const g of this.gleaners)
@@ -672,9 +676,9 @@ export class Sim {
         if (near) for (const o of near) {
           if (o === h) continue;
           const dx = h.x - o.x, dy = h.y - o.y, d = Math.hypot(dx, dy);
-          if (d > 0.85) continue;
+          if (d > 0.68) continue;
           if (d < 0.01) { h.px += this.rng() - 0.5; h.py += this.rng() - 0.5; continue; }
-          h.px += (dx / d) * (0.85 - d); h.py += (dy / d) * (0.85 - d);
+          h.px += (dx / d) * (0.68 - d); h.py += (dy / d) * (0.68 - d);
         }
       }
     }
@@ -699,57 +703,116 @@ export class Sim {
       if (this.tunnel(h)) return;
     }
 
-    let wx = 0, wy = 0, sp = h.speed;
+    // Decide where to go; hop() does the travelling.
+    let wx = 0, wy = 0;
+    const o = { pace: h.speed, flight: HOP.flight, rest: HOP.rest, gap: Infinity, bend: false, hold: false };
     const prey = h.prey;
     if (h.flee) {
       const d = Math.hypot(h.flee[0] - h.x, h.flee[1] - h.y);
-      if (d < 1.2) { h.flee = null; h.aware = true; } else { wx = (h.flee[0] - h.x) / d; wy = (h.flee[1] - h.y) / d; sp *= 1.25; }
+      if (d < 1.2) { h.flee = null; h.aware = true; } else { wx = (h.flee[0] - h.x) / d; wy = (h.flee[1] - h.y) / d; o.pace *= 1.25; }
     } else if (h.lure) {
       const d = dist(h, h.lure);
-      const way = d < 2.2 ? { x: -(h.y - h.lure.y) / (d || 1), y: (h.x - h.lure.x) / (d || 1) }
-        : walksTo(this.map, h, h.lure) ? { x: (h.lure.x - h.x) / d, y: (h.lure.y - h.y) / d } : this.flowFlares.dir(h.x, h.y);
-      if (way) { wx = way.x; wy = way.y; }
-      if (d < 2.2) sp = 2.2;
-    } else if (prey) {
-      const d = dist(h, prey);
-      const reach = prey.kind === 'gleaner' ? 1.2 : 1;
-      if (h.lunge > 0) {
-        h.lunge -= dt;
-        moveCircle(this.map, h, h.vx * dt, h.vy * dt, BODY);
-        if (d < reach) { h.lunge = 0; this.bite(h, prey, 1.3); }
-        return;
+      const ix = (h.lure.x - h.x) / (d || 1), iy = (h.lure.y - h.y) / (d || 1), direct = walksTo(this.map, h, h.lure);
+      if (d < 2.2) {
+        // Mill about: round the flare, and inwards when drifting off.
+        const pull = d > 1.3 ? 0.7 : 0, n = Math.hypot(1, pull);
+        wx = (iy + ix * pull) / n; wy = (-ix + iy * pull) / n;
+        o.pace = 1.7; o.flight = 0.28; o.rest = [0.12, 0.4];
+      } else {
+        const way = direct ? { x: ix, y: iy } : this.flowFlares.dir(h.x, h.y);
+        if (way) { wx = way.x; wy = way.y; }
+        if (direct) o.gap = Math.max(0.4, d - 1.2); else o.bend = true;
       }
-      if (d < reach) { this.bite(h, prey, 1); sp = 0.6; }
+    } else if (prey) {
+      const d = dist(h, prey), reach = prey.kind === 'gleaner' ? 1.15 : 0.95;
+      if (d < reach) {
+        o.hold = true;
+        this.bite(h, prey, h.lunge > 0 ? 1.3 : 1);
+        if (h.lunge > 0) { h.next = 0.3; this.land(h); }
+      }
       const direct = walksTo(this.map, h, prey);
       const way = direct ? { x: (prey.x - h.x) / (d || 1), y: (prey.y - h.y) / (d || 1) } : this.flowMarines.dir(h.x, h.y);
       if (way) { wx = way.x; wy = way.y; }
-      if (direct && d > 2 && d < 4.3 && h.lungeCool <= 0) {
+      o.bend = !direct;
+      if (direct) o.gap = Math.max(0.3, d - reach * 0.7);
+      if (direct && d > 2 && d < 4.3 && h.lungeCool <= 0 && h.air <= 0 && h.rest <= 0) {
         h.lungeCool = this.rng.range(2.2, 4.5);
-        h.lunge = 0.36;
-        h.vx = wx * PACE.lunge; h.vy = wy * PACE.lunge;
         h.a = Math.atan2(wy, wx);
+        h.lunge = clamp((d - 0.4) / PACE.lunge, 0.26, 0.42);
+        h.next = 0.32;
+        this.spring(h, wx, wy, PACE.lunge, h.lunge, 0.55);
         this.emit('lunge', { x: h.x, y: h.y });
         return;
       }
     } else if (h.aware) {
       const way = this.flowMarines.dir(h.x, h.y);
       if (way) { wx = way.x; wy = way.y; }
+      o.bend = true;
     } else {
       h.wander -= dt;
-      if (h.wander <= 0) { h.wander = this.rng.range(1.5, 4); const p = this.openNear(h.homeX, h.homeY, 3.5); h.goal = this.rng() < 0.6 ? p : null; }
+      if (h.wander <= 0) {
+        h.wander = this.rng.range(1.5, 4);
+        const p = this.openNear(h.homeX, h.homeY, 3.5);
+        h.goal = this.rng() < 0.6 ? p : null;
+        if (this.rng() < 0.3) this.emit('croak', { x: h.x, y: h.y });
+      }
       if (h.goal) {
         const d = dist(h, h.goal);
-        if (d < 0.4) h.goal = null; else { wx = (h.goal.x - h.x) / d; wy = (h.goal.y - h.y) / d; }
+        if (d < 0.4) h.goal = null; else { wx = (h.goal.x - h.x) / d; wy = (h.goal.y - h.y) / d; o.gap = d; }
       }
-      sp = PACE.graze;
+      o.pace = 1.6; o.flight = 0.26; o.rest = [0.35, 1.5];
+    }
+    this.hop(h, dt, wx, wy, o);
+  }
+
+  // Harrows travel only by hopping. On the ground they turn, gather and can be
+  // shoved about; in the air they hold their line, unless they are following a
+  // path round corners (`bend`).
+  hop(h, dt, wx, wy, { pace, flight, rest, gap, bend, hold }) {
+    const go = wx !== 0 || wy !== 0;
+    if (h.air > 0) {
+      h.air -= dt;
+      h.lunge = Math.max(0, h.lunge - dt);
+      if (bend && go) {
+        const v = Math.hypot(h.jx, h.jy), k = Math.min(1, dt * 10);
+        h.jx += (wx * v - h.jx) * k; h.jy += (wy * v - h.jy) * k;
+        h.a += turnTo(h.a, Math.atan2(h.jy, h.jx)) * k;
+      }
+      const k = Math.min(1, dt * 14);
+      h.vx += (h.jx + h.px * 3 - h.vx) * k;
+      h.vy += (h.jy + h.py * 3 - h.vy) * k;
+      moveCircle(this.map, h, h.vx * dt, h.vy * dt, BODY);
+      if (h.air <= 0) this.land(h);
+      return;
     }
     const k = Math.min(1, dt * 9);
-    h.vx += (wx * sp + h.px * 7 - h.vx) * k;
-    h.vy += (wy * sp + h.py * 7 - h.vy) * k;
+    h.still += dt;
+    h.rest -= dt;
+    h.vx += (h.px * 7 - h.vx) * k;
+    h.vy += (h.py * 7 - h.vy) * k;
     moveCircle(this.map, h, h.vx * dt, h.vy * dt, BODY);
-    const v = Math.hypot(h.vx, h.vy);
-    h.step += v * dt;
-    if (wx || wy) h.a += turnTo(h.a, Math.atan2(wy, wx)) * Math.min(1, dt * 10);
+    h.want = go && !hold;
+    if (!go) return;
+    const off = turnTo(h.a, Math.atan2(wy, wx));
+    h.a += off * Math.min(1, dt * 14);
+    if (!h.want || h.rest > 0 || Math.abs(off) > 0.7) return;
+    const full = pace * (flight + (HOP.rest[0] + HOP.rest[1]) / 2), len = Math.min(full, gap);
+    const time = flight * Math.max(0.6, Math.sqrt(len / full));
+    h.next = this.rng.range(...rest);
+    this.spring(h, wx, wy, len / time, time, h.aware ? 0.4 : 0.22);
+  }
+
+  spring(h, wx, wy, speed, time, top) {
+    h.vx = h.jx = wx * speed; h.vy = h.jy = wy * speed;
+    h.air = h.flight = time;
+    h.top = top;
+  }
+
+  land(h) {
+    h.air = h.lunge = h.still = 0;
+    h.vx *= 0.15; h.vy *= 0.15;
+    h.rest = h.next;
+    if (h.aware) this.emit('land', { x: h.x, y: h.y });
   }
 
   // An awake harrow that is getting nowhere digs down and comes up closer.
@@ -762,7 +825,7 @@ export class Sim {
     if (!p) { h.lost = 3; return false; }
     this.emit('dive', { x: h.x, y: h.y });
     h.x = h.ox = p.x; h.y = h.oy = p.y;
-    h.vx = h.vy = h.lost = 0;
+    h.vx = h.vy = h.lost = h.air = h.lunge = 0;
     h.rise = 0.75;
     this.emit('erupt', { x: h.x, y: h.y });
     return true;

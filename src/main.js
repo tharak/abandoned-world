@@ -58,7 +58,7 @@ const menuActions = {
   resume: () => begin(save.at.mission, save.at.stage),
   fresh: () => screens.difficulty(set.difficulty, { back, pick(d) { set.difficulty = d; restart(save); store(save); brief(0); } }),
   missions: () => screens.missions(save, { back, play: (i) => brief(Number(i)) }),
-  controls: () => screens.controls({ back }),
+  controls: () => screens.controls(save, { back }),
   settings: () => screens.settings(set, { back, change }),
 };
 
@@ -86,7 +86,7 @@ function pause() {
   setMode('pause');
   const again = () => screens.pause(sim, {
     resume: () => setMode('play'), retry: () => begin(index, sim.stage), back: toMenu,
-    controls: () => screens.controls({ back: again }), settings: () => screens.settings(set, { back: again, change }),
+    controls: () => screens.controls(save, { back: again }), settings: () => screens.settings(set, { back: again, change }),
   });
   again();
 }

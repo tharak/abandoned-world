@@ -85,7 +85,7 @@ const deadAir = {
       tick(s) { s.meter = { label: 'Relay warming up', value: s.stageTime / 42 }; return s.stageTime > 42; },
     },
     {
-      goal: 'Kill every harrow at the relay', at: [83, 25], mark: hunt,
+      goal: 'Kill everything left at the relay', at: [83, 25], mark: hunt,
       enter(s) { if (!s.harrowsLeft()) s.wave([[70, 28], [79, 36]], 9, 2); },
       tick: allDead,
     },
@@ -106,7 +106,7 @@ const deadAir = {
 const elevenThousand = {
   id: 'eleven-thousand', swarm: 0.92, name: 'Eleven Thousand', place: 'Eastfield township', size: [92, 74], seed: 12, start: [9, 62],
   brief: [
-    ['wren', 'Halden Agronomics owns Fallow. Their filing says a "harrow" is a tiller: a small grown animal that rakes rock into soil. Three to a farm, sterile, slow.'],
+    ['wren', 'Halden Agronomics owns Fallow. Their filing says a "harrow" is a tiller: a small grown animal that chews rock into soil. Three to a farm, sterile, slow.'],
     ['brandt', 'Then the filing is wrong three times.'],
     ['wren', 'Eastfield is the nearest town. The houses keep voice recorders for the harvest logs. Bring me three. And Sergeant: Sorley said they follow light.'],
     ['okafor', 'So we can go dark and walk past them, or throw a flare and choose where they look. Understood.'],
@@ -178,7 +178,7 @@ const elevenThousand = {
 
 // ------------------------------------------------------------------ 3
 const seedVault = {
-  id: 'seed-vault', swarm: 1.15, name: 'The Seed Vault', place: 'Vault yard, Coldridge', size: [74, 66], seed: 21, start: [37, 58],
+  id: 'seed-vault', swarm: 1.05, name: 'The Seed Vault', place: 'Vault yard, Coldridge', size: [74, 66], seed: 21, start: [37, 58],
   brief: [
     ['wren', 'The vault is cut into the ridge. The door weighs ninety tonnes, and it takes over two minutes to open.'],
     ['okafor', 'And while it opens?'],
@@ -255,7 +255,7 @@ const seedVault = {
     },
   ],
   after: [
-    ['brandt', 'Harrows claw. This is one cut, end to end. It went through bone like it was not there.'],
+    ['brandt', 'Harrows bite. This is one cut, end to end. It went through bone like it was not there.'],
     ['yun', 'The door was locked from the inside. The people are gone and the harrows are dead. So who locked it?'],
     ['okafor', 'Everybody check your corners.'],
   ],
@@ -297,7 +297,7 @@ const cleanCuts = {
       tick(s) {
         if (s.near(29, 31, 6) && s.once('dead')) s.say('brandt', 'Dead. Dead. All of them dead. We did not do this.');
         if (s.near(40, 31, 6) && s.once('runner')) {
-          // One harrow comes running, and it is not running at you.
+          // One harrow comes hopping, and it is not coming for you.
           s.addHarrow(56, 31.5, { flee: [44, 32] });
           s.vars.ghost = s.addGleaner(58, 32, { calm: true });
           s.vars.ghost.show = 0; s.vars.ghost.shy = true;
@@ -306,13 +306,13 @@ const cleanCuts = {
             if (h) { g.x = h.x + 1.6; g.y = h.y; g.a = Math.PI; g.swing = 1; g.show = 1; s.emit('strike', { x: g.x, y: g.y, a: g.a }); s.hurtHarrow(h, 999, Math.PI, g); }
           });
           s.after(3.4, () => { s.vars.ghost.gone = true; s.emit('cloak', { x: s.vars.ghost.x, y: s.vars.ghost.y }); });
-          s.after(3.8, () => s.say('yun', 'It was running away. It was scared. What was that? What was that?'));
+          s.after(3.8, () => s.say('yun', 'It was trying to get away. It was scared. What was that? What was that?'));
         }
         return s.vars.runner && s.near(55, 32, 5) && s.stageTime > 4;
       },
     },
     {
-      goal: 'Kill what is hunting you', at: [55, 32], mark: (s) => s.gleaners.filter((g) => g.show > 0.4).map((g) => [g.x, g.y]),
+      goal: 'Kill what is hunting you', secret: true, at: [55, 32], mark: (s) => s.gleaners.filter((g) => g.show > 0.4).map((g) => [g.x, g.y]),
       enter(s) {
         s.addPickup(56, 24, 'flares'); s.addPickup(69, 36, 'med');
         s.addGleaner(68, 38, { wait: 3 });
