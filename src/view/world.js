@@ -9,7 +9,7 @@ const ROOFS = ['#5b4a52', '#6e4a3e', '#4a5358', '#5f5448'];
 const BOXES = ['#a8552f', '#5d7a78', '#b58d42', '#7d6f78'];
 
 export class WorldView {
-  constructor(map) {
+  constructor(map, quality = 'high', sharpness = 8) {
     this.map = map;
     this.group = new THREE.Group();
     this.rng = makeRng(17);
@@ -20,10 +20,10 @@ export class WorldView {
     this.solid = new Batch();
     this.shine = new Batch(); // self-lit bits
 
-    const tex = groundTexture(map);
+    const tex = groundTexture(map, quality === 'low' ? 2048 : 4096, sharpness);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(map.w, map.h),
-      grime(new THREE.MeshStandardMaterial({ map: tex.color, bumpMap: tex.bump, bumpScale: 2.2, roughness: 0.93 }), 0.35, 0.8),
+      grime(new THREE.MeshStandardMaterial({ map: tex.color, bumpMap: tex.color, bumpScale: 1.4, roughness: 0.95 }), 0.22, 0.6),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(map.w / 2, 0, map.h / 2);
@@ -329,5 +329,5 @@ export class WorldView {
     if (this.beaconLamp && sim.vars.beacon) this.beaconLamp.material.color.setRGB(5, 4.4, 3.2);
   }
 
-  dispose() { this.group.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.bumpMap?.dispose(); o.material?.dispose?.(); }); }
+  dispose() { this.group.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose?.(); }); }
 }

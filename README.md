@@ -33,10 +33,12 @@ Then open http://localhost:8080. You need Node 20 or newer and nothing else: the
 Three sides, one unit each.
 
 - **Marines.** You steer one and the other three follow, shoot and revive. If yours goes down, you take over another.
-- **Harrows.** Fast, numerous and melee only. They were bred to follow work lamps, so light draws them and flares lure them.
+- **Harrows.** Small, quick, numerous and melee only. They outrun a walking marine, but not a sprinting one. They were bred to follow work lamps, so light draws them and flares lure them.
 - **Gleaners.** They arrive later. Nearly invisible, and two cuts will drop a marine. Lamps and flares strip the cloak. They came for the harrows, not for you.
 
 So the lamp key matters most: lamps on shows you the gleaners, lamps off hides you from the harrows.
+
+![A pack of harrows closing on the squad](docs/harrows.jpg)
 
 ![A gleaner caught in the lamps](docs/gleaner.jpg)
 

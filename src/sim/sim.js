@@ -6,7 +6,16 @@ import { makeRng } from './rng.js';
 import { noUpgrades } from './upgrades.js';
 
 export const TICK = 1 / 60;
-export const MAX_HARROWS = 100;
+export const MAX_HARROWS = 120;
+
+// Metres per second. Harrows outrun a walking marine; a sprint just beats them.
+export const PACE = {
+  walk: 3.5, firing: 2.9, sprint: 5.1, regroup: 4.2,
+  harrow: [4.1, 4.9], lunge: 8.6, graze: 0.9,
+  stalk: 3.3, evade: 4.8, close: 5.4, hunt: 5.4, fade: 5.6,
+};
+const BODY = 0.32; // harrow radius
+const PACK = 1.35; // small animals, so more of them
 
 export const DIFFICULTY = {
   recruit: { name: 'Recruit', hurt: 0.55, tough: 0.85, count: 0.75 },
@@ -44,7 +53,7 @@ export class Sim {
   constructor(mission, { difficulty = 'regular', upgrades = noUpgrades(), stage = 0, seed = 11 } = {}) {
     this.mission = mission;
     this.level = { ...DIFFICULTY[difficulty] };
-    this.level.count *= mission.swarm ?? 1;
+    this.level.count *= PACK * (mission.swarm ?? 1);
     this.up = { ...noUpgrades(), ...upgrades };
     this.rng = makeRng(seed + stage * 101);
     this.map = new GameMap(mission.size[0], mission.size[1], mission.seed ?? 7);
@@ -138,12 +147,12 @@ export class Sim {
 
   addHarrow(x, y, o = {}) {
     const { rng } = this;
-    const max = 52 * this.level.tough;
+    const max = 38 * this.level.tough;
     const h = {
       kind: 'harrow', id: this.nextId++, x, y, a: rng.range(0, TAU), vx: 0, vy: 0, hp: max, max,
       rise: o.erupt ? 0.75 : 0, aware: !!o.aware, homeX: x, homeY: y, wander: rng.range(0, 3), goal: null,
-      speed: rng.range(5.2, 6.4), cool: rng.range(0, 0.5), lunge: 0, lungeCool: rng.range(0.5, 2.5), think: rng.range(0, 0.25),
-      step: rng.range(0, 6), hit: 0, px: 0, py: 0, size: rng.range(0.9, 1.15), flee: o.flee ?? null,
+      speed: rng.range(...PACE.harrow), cool: rng.range(0, 0.5), lunge: 0, lungeCool: rng.range(0.5, 2.5), think: rng.range(0, 0.25),
+      step: rng.range(0, 6), hit: 0, px: 0, py: 0, size: rng.range(0.88, 1.12), flee: o.flee ?? null,
     };
     this.harrows.push(h);
     if (o.erupt) this.emit('erupt', { x, y });
@@ -348,7 +357,7 @@ export class Sim {
     l = Math.min(1, l);
     m.sprinting = input.sprint && l > 0.3 && m.stamina > 0.02 && !input.fire;
     m.stamina = clamp(m.stamina + (m.sprinting ? -dt / 3.2 : dt / 4.5), 0, 1);
-    const speed = m.sprinting ? 7.4 : input.fire ? 4 : 4.9;
+    const speed = m.sprinting ? PACE.sprint : input.fire ? PACE.firing : PACE.walk;
     this.walk(m, mx * speed, my * speed, dt);
     if (l > 0.2) this.heading += turnTo(this.heading, Math.atan2(my, mx)) * Math.min(1, dt * 3);
     let want = m.a;
@@ -386,13 +395,13 @@ export class Sim {
     if (gap > stop) {
       const straight = walksTo(this.map, m, { x: gx, y: gy });
       const way = straight ? { x: (gx - m.x) / gap, y: (gy - m.y) / gap } : down || this.holding ? null : this.flowLeader.dir(m.x, m.y);
-      const sp = gap > 7 ? 7.4 : gap > 3 ? 5.6 : Math.min(4.9, 1.5 + gap * 2.5);
+      const sp = gap > 7 ? PACE.sprint * 1.08 : gap > 3 ? PACE.regroup : Math.min(PACE.walk, 1.2 + gap * 2);
       if (way) { wx = way.x * sp; wy = way.y * sp; }
     }
     // Give ground to anything biting, and keep out of each other's boots.
     if (foe && dist(foe, m) < 2.6 && !down) {
       const d = dist(foe, m) || 1;
-      wx += ((m.x - foe.x) / d) * 3; wy += ((m.y - foe.y) / d) * 3;
+      wx += ((m.x - foe.x) / d) * 2.4; wy += ((m.y - foe.y) / d) * 2.4;
     }
     for (const o of this.marines) {
       if (o === m || o.state !== 'up') continue;
@@ -469,7 +478,7 @@ export class Sim {
       if (along < 0 || along > reach + r) return;
       if (Math.abs(ex * dy - ey * dx) < r) { reach = along; hit = e; }
     };
-    for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.62);
+    for (const h of this.harrows) if (h.hp > 0 && h.rise < 0.4) test(h, 0.5);
     if (!this.truce) for (const g of this.gleaners) if (g.hp > 0 && !g.calm) test(g, 0.55);
     const x1 = m.x + dx * reach, y1 = m.y + dy * reach;
     const mine = m === this.leader;
@@ -650,7 +659,7 @@ export class Sim {
 
   // Push bodies apart so a pack reads as a pack and not one animal.
   crowd() {
-    const list = this.harrows, cell = 1.3, grid = new Map();
+    const list = this.harrows, cell = 1, grid = new Map();
     for (const h of list) {
       const k = Math.floor(h.x / cell) * 4096 + Math.floor(h.y / cell);
       (grid.get(k) ?? grid.set(k, []).get(k)).push(h);
@@ -663,9 +672,9 @@ export class Sim {
         if (near) for (const o of near) {
           if (o === h) continue;
           const dx = h.x - o.x, dy = h.y - o.y, d = Math.hypot(dx, dy);
-          if (d > 1.15) continue;
+          if (d > 0.85) continue;
           if (d < 0.01) { h.px += this.rng() - 0.5; h.py += this.rng() - 0.5; continue; }
-          h.px += (dx / d) * (1.15 - d); h.py += (dy / d) * (1.15 - d);
+          h.px += (dx / d) * (0.85 - d); h.py += (dy / d) * (0.85 - d);
         }
       }
     }
@@ -681,7 +690,7 @@ export class Sim {
     if (h.stun > 0) {
       h.stun -= dt;
       h.vx *= 1 - dt * 6; h.vy *= 1 - dt * 6;
-      moveCircle(this.map, h, h.vx * dt, h.vy * dt, 0.45);
+      moveCircle(this.map, h, h.vx * dt, h.vy * dt, BODY);
       return;
     }
     if (h.think <= 0) {
@@ -700,13 +709,13 @@ export class Sim {
       const way = d < 2.2 ? { x: -(h.y - h.lure.y) / (d || 1), y: (h.x - h.lure.x) / (d || 1) }
         : walksTo(this.map, h, h.lure) ? { x: (h.lure.x - h.x) / d, y: (h.lure.y - h.y) / d } : this.flowFlares.dir(h.x, h.y);
       if (way) { wx = way.x; wy = way.y; }
-      if (d < 2.2) sp = 2.5;
+      if (d < 2.2) sp = 2.2;
     } else if (prey) {
       const d = dist(h, prey);
-      const reach = prey.kind === 'gleaner' ? 1.3 : 1.15;
+      const reach = prey.kind === 'gleaner' ? 1.2 : 1;
       if (h.lunge > 0) {
         h.lunge -= dt;
-        moveCircle(this.map, h, h.vx * dt, h.vy * dt, 0.45);
+        moveCircle(this.map, h, h.vx * dt, h.vy * dt, BODY);
         if (d < reach) { h.lunge = 0; this.bite(h, prey, 1.3); }
         return;
       }
@@ -717,7 +726,7 @@ export class Sim {
       if (direct && d > 2 && d < 4.3 && h.lungeCool <= 0) {
         h.lungeCool = this.rng.range(2.2, 4.5);
         h.lunge = 0.36;
-        h.vx = wx * 11.5; h.vy = wy * 11.5;
+        h.vx = wx * PACE.lunge; h.vy = wy * PACE.lunge;
         h.a = Math.atan2(wy, wx);
         this.emit('lunge', { x: h.x, y: h.y });
         return;
@@ -732,12 +741,12 @@ export class Sim {
         const d = dist(h, h.goal);
         if (d < 0.4) h.goal = null; else { wx = (h.goal.x - h.x) / d; wy = (h.goal.y - h.y) / d; }
       }
-      sp = 1.1;
+      sp = PACE.graze;
     }
     const k = Math.min(1, dt * 9);
     h.vx += (wx * sp + h.px * 7 - h.vx) * k;
     h.vy += (wy * sp + h.py * 7 - h.vy) * k;
-    moveCircle(this.map, h, h.vx * dt, h.vy * dt, 0.45);
+    moveCircle(this.map, h, h.vx * dt, h.vy * dt, BODY);
     const v = Math.hypot(h.vx, h.vy);
     h.step += v * dt;
     if (wx || wy) h.a += turnTo(h.a, Math.atan2(wy, wx)) * Math.min(1, dt * 10);
@@ -799,7 +808,7 @@ export class Sim {
   bite(h, prey, power) {
     if (h.cool > 0) return;
     h.cool = this.rng.range(0.7, 0.95);
-    if (prey.kind === 'gleaner') { prey.hp -= 6 * power; prey.show = 1; if (prey.hp <= 0) this.killGleaner(prey, null); } else this.hurtMarine(prey, 8.5 * power, h);
+    if (prey.kind === 'gleaner') { prey.hp -= 6 * power; prey.show = 1; if (prey.hp <= 0) this.killGleaner(prey, null); } else this.hurtMarine(prey, 7 * power, h);
   }
 
   hurtHarrow(h, dmg, a, by) {
@@ -839,7 +848,7 @@ export class Sim {
     if (g.calm) return;
 
     const t = (g.target = this.pickPrey(g));
-    let wx = 0, wy = 0, sp = 4.4;
+    let wx = 0, wy = 0, sp = PACE.stalk;
     if (g.mode === 'stalk' && t) {
       const d = dist(g, t);
       g.nerve -= dt;
@@ -847,7 +856,7 @@ export class Sim {
       const way = clear ? { x: (t.x - g.x) / (d || 1), y: (t.y - g.y) / (d || 1) }
         : (t.kind === 'harrow' ? this.flowHarrows : this.flowMarines).dir(g.x, g.y) ?? { x: 0, y: 0 };
       wx = way.x; wy = way.y;
-      if (t.kind === 'harrow') sp = 7;
+      if (t.kind === 'harrow') sp = PACE.hunt;
       else if (clear && d < 11 && g.nerve > 0) {
         // Circle out of the lamp until its nerve runs out.
         const facing = Math.abs(turnTo(t.a, Math.atan2(g.y - t.y, g.x - t.x)));
@@ -856,8 +865,8 @@ export class Sim {
         wx = way.x * pull + tx; wy = way.y * pull + ty;
         const l = Math.hypot(wx, wy) || 1;
         wx /= l; wy /= l;
-        if (light > 0) sp = 6.4;
-      } else if (d < 9) sp = 7.2;
+        if (light > 0) sp = PACE.evade;
+      } else if (d < 9) sp = PACE.close;
       if (d < 2.4 && g.cool <= 0) {
         g.mode = 'windup';
         g.clock = 0;
@@ -871,7 +880,7 @@ export class Sim {
     } else if (g.mode === 'fade') {
       const away = t ? Math.atan2(g.y - t.y, g.x - t.x) + g.side * 0.6 : g.a;
       wx = Math.cos(away); wy = Math.sin(away);
-      sp = 7.5;
+      sp = PACE.fade;
       if (g.clock > 1.5) { g.mode = 'stalk'; g.nerve = this.rng.range(2, 5); g.cool = this.rng.range(0.5, 1.6); g.show = Math.min(g.show, 0.35); this.emit('cloak', { x: g.x, y: g.y }); }
     }
     for (const o of this.gleaners) {

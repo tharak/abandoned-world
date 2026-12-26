@@ -4,18 +4,19 @@ import { makeRng } from '../sim/rng.js';
 
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
-export function groundTexture(map) {
-  const P = Math.min(16, Math.floor(2048 / Math.max(map.w, map.h)));
+// `most` caps the texture side; up to 36 pixels per metre keeps lines sharp.
+export function groundTexture(map, most = 4096, anisotropy = 8) {
+  const P = Math.min(36, Math.floor(most / Math.max(map.w, map.h)));
   const c = canvas(map.w * P, map.h * P), g = c.getContext('2d');
   const rng = makeRng(91);
   g.fillStyle = '#6b4a3c';
   g.fillRect(0, 0, c.width, c.height);
   // Soil: large soft patches, then grit.
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 260; i++) {
     const x = rng() * c.width, y = rng() * c.height, r = rng.range(1.5, 9) * P;
     const s = g.createRadialGradient(x, y, 0, x, y, r);
     const tone = rng.pick(['94,62,49', '122,86,66', '74,51,46', '138,98,70']);
-    s.addColorStop(0, `rgba(${tone},.34)`);
+    s.addColorStop(0, `rgba(${tone},.26)`);
     s.addColorStop(1, `rgba(${tone},0)`);
     g.fillStyle = s;
     g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -43,7 +44,9 @@ export function groundTexture(map) {
     const across = p.w > p.h;
     g.fillStyle = 'rgba(50,43,45,.5)';
     for (const k of [0.22, 0.62]) across ? g.fillRect(p.x * P, (p.y + p.h * k) * P, p.w * P, 0.75 * P) : g.fillRect((p.x + p.w * k) * P, p.y * P, 0.75 * P, p.h * P);
-    g.fillStyle = 'rgba(226,196,130,.5)';
+    g.fillStyle = 'rgba(204,192,178,.42)';
+    for (const k of [0.16, (across ? p.h : p.w) - 0.26]) across ? g.fillRect(p.x * P, (p.y + k) * P, p.w * P, 0.1 * P) : g.fillRect((p.x + k) * P, p.y * P, 0.1 * P, p.h * P);
+    g.fillStyle = 'rgba(232,200,132,.75)';
     for (let k = 1; k < (across ? p.w : p.h) - 1; k += 4) across ? g.fillRect((p.x + k) * P, (p.y + p.h / 2 - 0.07) * P, 1.8 * P, 0.14 * P) : g.fillRect((p.x + p.w / 2 - 0.07) * P, (p.y + k) * P, 0.14 * P, 1.8 * P);
   }
   for (const p of map.paint) if (p.t === 'slab') {
@@ -53,17 +56,18 @@ export function groundTexture(map) {
       g.fillStyle = `rgba(${rng() < 0.5 ? '40,34,38' : '168,156,146'},${rng.range(0.03, 0.15)})`;
       g.fillRect((p.x + i) * P, (p.y + j) * P, Math.min(3, p.w - i) * P, Math.min(3, p.h - j) * P);
     }
-    g.strokeStyle = 'rgba(34,28,32,.7)';
-    g.lineWidth = 0.09 * P;
-    for (let i = 0; i <= p.w; i += 3) { g.beginPath(); g.moveTo((p.x + i) * P, p.y * P); g.lineTo((p.x + i) * P, (p.y + p.h) * P); g.stroke(); }
-    for (let j = 0; j <= p.h; j += 3) { g.beginPath(); g.moveTo(p.x * P, (p.y + j) * P); g.lineTo((p.x + p.w) * P, (p.y + j) * P); g.stroke(); }
-    for (let i = 0; i < (p.w * p.h) / 40; i++) stain(g, rng, (p.x + rng() * p.w) * P, (p.y + rng() * p.h) * P, rng.range(0.4, 1.5) * P, '38,28,28', 0.35);
+    for (const [off, col, w] of [[0.055, 'rgba(196,184,172,.28)', 0.035], [0, 'rgba(30,24,28,.8)', 0.06]]) {
+      g.fillStyle = col;
+      for (let i = 0; i <= p.w; i += 3) g.fillRect((p.x + i + off) * P, p.y * P, w * P, p.h * P);
+      for (let j = 0; j <= p.h; j += 3) g.fillRect(p.x * P, (p.y + j + off) * P, p.w * P, w * P);
+    }
+    for (let i = 0; i < (p.w * p.h) / 110; i++) stain(g, rng, (p.x + rng() * p.w) * P, (p.y + rng() * p.h) * P, rng.range(0.4, 1.5) * P, '38,28,28', 0.35);
   }
   for (const p of map.paint) if (p.t === 'churn') {
-    for (let i = 0; i < p.r * 26; i++) {
+    for (let i = 0; i < p.r * 14; i++) {
       const a = rng() * 6.28, d = Math.sqrt(rng()) * p.r, r = rng.range(0.4, 1.3);
       const x = (p.x + Math.cos(a) * d) * P, y = (p.y + Math.sin(a) * d) * P;
-      g.strokeStyle = rng() < 0.6 ? 'rgba(38,25,26,.55)' : 'rgba(142,98,72,.4)';
+      g.strokeStyle = rng() < 0.6 ? 'rgba(48,32,31,.5)' : 'rgba(142,98,72,.3)';
       g.lineWidth = rng.range(0.1, 0.35) * P;
       g.beginPath();
       g.arc(x, y, r * P, a, a + rng.range(1, 3));
@@ -71,10 +75,10 @@ export function groundTexture(map) {
     }
   }
   // Cracks, drag marks and grit over the lot.
-  for (let i = 0; i < 130; i++) {
+  for (let i = 0; i < 60; i++) {
     let x = rng() * c.width, y = rng() * c.height, a = rng() * 6.28;
     g.strokeStyle = 'rgba(30,21,24,.4)';
-    g.lineWidth = rng.range(0.5, 1.6);
+    g.lineWidth = rng.range(0.03, 0.08) * P;
     g.beginPath();
     g.moveTo(x, y);
     for (let k = 0; k < 9; k++) { a += rng.range(-0.7, 0.7); x += Math.cos(a) * P * 0.5; y += Math.sin(a) * P * 0.5; g.lineTo(x, y); }
@@ -82,15 +86,14 @@ export function groundTexture(map) {
   }
   const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const n = (rng() - 0.5) * 34;
+    const n = (rng() - 0.5) * 5;
     d[i] += n; d[i + 1] += n; d[i + 2] += n;
   }
   g.putImageData(img, 0, 0);
   const color = new THREE.CanvasTexture(c);
   color.colorSpace = THREE.SRGBColorSpace;
-  color.anisotropy = 4;
-  const bump = new THREE.CanvasTexture(c);
-  return { color, bump };
+  color.anisotropy = anisotropy;
+  return { color };
 }
 
 function stain(g, rng, x, y, r, rgb, alpha) {
@@ -103,7 +106,7 @@ function stain(g, rng, x, y, r, rgb, alpha) {
 
 // Four splat shapes in one sheet.
 export function splatTexture() {
-  const S = 256, c = canvas(S * 2, S * 2), g = c.getContext('2d'), rng = makeRng(5);
+  const S = 512, c = canvas(S * 2, S * 2), g = c.getContext('2d'), rng = makeRng(5);
   for (let q = 0; q < 4; q++) {
     const ox = (q % 2) * S + S / 2, oy = Math.floor(q / 2) * S + S / 2;
     g.fillStyle = '#fff';

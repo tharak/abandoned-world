@@ -124,7 +124,7 @@ export class Sound {
 
   chirr(k, pan, delay = 0) {
     if (k < 0.03) return;
-    const base = 170 + R() * 120;
+    const base = 290 + R() * 170;
     for (let i = 0; i < 4 + R() * 4; i++) this.tone({ freq: base * (1 + i * 0.09), to: base * 0.8, type: 'sawtooth', peak: 0.1 * k, tail: 0.045, pan, delay: delay + i * 0.034, cut: 2100 });
   }
 

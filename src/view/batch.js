@@ -54,9 +54,9 @@ export function grime(material, strength = 0.55, scale = 1) {
                      mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vWorld * ${scale.toFixed(2)};
-          float n = gn(p * 1.1) * 0.55 + gn(p * vec3(6.0, 1.6, 6.0)) * 0.3 + gn(p * 15.0) * 0.15;
+          float n = gn(p * 0.9) * 0.72 + gn(p * vec3(3.2, 0.9, 3.2)) * 0.28;
           float low = 1.0 - smoothstep(0.0, 1.5, vWorld.y);
-          diffuseColor.rgb *= 1.0 - ${strength.toFixed(2)} * smoothstep(0.35, 0.75, n) - low * 0.18 * n; }`);
+          diffuseColor.rgb *= 1.0 - ${strength.toFixed(2)} * 0.5 * smoothstep(0.4, 0.8, n) - low * 0.12; }`);
   };
   return material;
 }

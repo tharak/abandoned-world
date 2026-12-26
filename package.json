@@ -7,7 +7,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node --test test/missions.test.js test/rules.test.js",
+    "test": "node --test test/missions.test.js test/rules.test.js test/source.test.js",
     "balance": "node tools/balance.mjs"
   }
 }

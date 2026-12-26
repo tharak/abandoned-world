@@ -15,18 +15,18 @@ export class View {
     this.t = 0;
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color('#120c12');
-    scene.fog = new THREE.FogExp2('#171018', 0.0125);
+    scene.fog = new THREE.FogExp2('#171018', 0.007);
 
-    scene.add((this.sky = new THREE.HemisphereLight('#8a93c4', '#4a2c26', 0.62)));
+    scene.add((this.sky = new THREE.HemisphereLight('#8a93c4', '#4a2c26', 0.85)));
     const moon = (this.moon = new THREE.DirectionalLight('#9fb0e6', 0.85));
     moon.castShadow = quality === 'high';
-    moon.shadow.mapSize.set(1024, 1024);
+    moon.shadow.mapSize.set(2048, 2048);
     Object.assign(moon.shadow.camera, { left: -26, right: 26, top: 22, bottom: -22, near: 1, far: 70 });
     moon.shadow.bias = -0.0008;
     moon.shadow.normalBias = 0.04;
     scene.add(moon, moon.target);
 
-    this.world = new WorldView(sim.map);
+    this.world = new WorldView(sim.map, quality, engine.renderer.capabilities.getMaxAnisotropy());
     this.fx = new Fx();
     this.harrows = new HarrowsView();
     this.gleaners = new Map();
@@ -38,7 +38,8 @@ export class View {
     this.lamps = sim.marines.map((m, i) => {
       const l = new THREE.SpotLight('#ffe9c6', 0, 26, 0.44, 0.6, 0.75);
       l.castShadow = i < casters;
-      l.shadow.mapSize.set(i ? 512 : 1024, i ? 512 : 1024);
+      const crisp = quality === 'low' ? 1024 : i ? 1024 : 2048;
+      l.shadow.mapSize.set(crisp, crisp);
       l.shadow.camera.near = 0.5;
       l.shadow.bias = -0.002;
       l.shadow.normalBias = 0.03;
@@ -81,7 +82,7 @@ export class View {
     engine.jump(sim.leader.x, sim.leader.y);
   }
 
-  body(b) { b.drawn = true; this.harrows.drop(b.x, b.y, b.a, 1, b.cut); this.fx.splat(b.x, b.y, 2.6, ICHOR[0]); }
+  body(b) { b.drawn = true; this.harrows.drop(b.x, b.y, b.a, 1, b.cut); this.fx.splat(b.x, b.y, 1.7, ICHOR[0]); }
 
   on(e) {
     const { fx, engine } = this;
@@ -94,7 +95,7 @@ export class View {
         l.intensity = e.mine ? 34 : 18;
         const a = Math.atan2(e.y1 - e.y, e.x1 - e.x);
         fx.hot.add({ x: e.x + Math.cos(a) * 0.6, y: 1.24, z: e.y + Math.sin(a) * 0.6, vx: 0, vy: 0, vz: 0, life: 0.05, r: 2.2, gr: 1.4, b: 0.6, a: 1, s0: 0.75, s1: 0.4 });
-        if (e.hit === 'harrow') { fx.sparks(e.x1, 0.55, e.y1, 5, EMBER, 5, 0.4, 0.13, a, 1.6); if (Math.random() < 0.35) fx.splat(e.x1 + Math.cos(a) * 0.8, e.y1 + Math.sin(a) * 0.8, 0.7 + Math.random() * 0.7, ICHOR[1]); }
+        if (e.hit === 'harrow') { fx.sparks(e.x1, 0.42, e.y1, 5, EMBER, 5, 0.4, 0.13, a, 1.6); if (Math.random() < 0.35) fx.splat(e.x1 + Math.cos(a) * 0.8, e.y1 + Math.sin(a) * 0.8, 0.7 + Math.random() * 0.7, ICHOR[1]); }
         else if (e.hit === 'gleaner') fx.sparks(e.x1, 1.7, e.y1, 6, PEARL, 7, 0.35, 0.13, a + Math.PI, 2);
         else if (e.hit === 'wall') { fx.sparks(e.x1, 1, e.y1, 3, [1.8, 1.2, 0.7], 4, 0.22, 0.09, a + Math.PI, 2.2); fx.puff(e.x1, 1, e.y1, 1, [0.42, 0.36, 0.34], { s0: 0.2, s1: 0.8, a: 0.3, life: 0.5 }); }
         if (e.mine) engine.shake = Math.min(1, engine.shake + 0.09);
@@ -102,14 +103,14 @@ export class View {
       }
       case 'kill':
         this.harrows.drop(e.x, e.y, e.a, e.size, e.cut, e.dir);
-        fx.splat(e.x + Math.cos(e.dir) * 0.5, e.y + Math.sin(e.dir) * 0.5, 2 + Math.random() * 1.4, ICHOR[Math.floor(Math.random() * 3)]);
+        fx.splat(e.x + Math.cos(e.dir) * 0.5, e.y + Math.sin(e.dir) * 0.5, 1.3 + Math.random() * 0.8, ICHOR[Math.floor(Math.random() * 3)]);
         fx.sparks(e.x, 0.5, e.y, e.cut ? 22 : 14, e.cut ? PEARL : EMBER, 6, 0.55, 0.16, e.dir, 3.4);
         fx.puff(e.x, 0.4, e.y, 2, [0.3, 0.12, 0.09], { s0: 0.4, s1: 1.4, a: 0.4, life: 0.6 });
         break;
       case 'erupt': case 'dive':
-        fx.puff(e.x, 0.1, e.y, 9, DUST, { speed: 3.4, s0: 0.6, s1: 2.1, a: 0.55, life: 1.1, rise: 2.4 });
+        fx.puff(e.x, 0.1, e.y, 9, DUST, { speed: 2.6, s0: 0.45, s1: 1.5, a: 0.5, life: 1.1, rise: 2.4 });
         fx.sparks(e.x, 0.1, e.y, 9, [0.42, 0.28, 0.2], 5, 0.7, 0.16);
-        fx.splat(e.x, e.y, 2.5, '#24171a');
+        fx.splat(e.x, e.y, 1.7, '#24171a');
         break;
       case 'boom':
         this.blast.position.set(e.x, 1.8, e.y); this.blast.intensity = 420;
@@ -170,6 +171,8 @@ export class View {
 
     // The leader's lamp uses the sharp shadow map, whoever leads.
     const order = [sim.lead, ...sim.marines.map((_, i) => i).filter((i) => i !== sim.lead)];
+    if (engine.strain >= 1) for (const l of this.lamps.slice(1)) l.castShadow = false;
+    if (engine.strain >= 2) this.moon.castShadow = false;
     order.forEach((who, slot) => {
       const m = sim.marines[who], l = this.lamps[slot], on = sim.lampsOn && m.state === 'up';
       const c = Math.cos(m.a), s = Math.sin(m.a);
@@ -181,7 +184,7 @@ export class View {
       const cone = this.cones[slot];
       cone.position.copy(l.position).setY(1.5);
       cone.rotation.set(0, -m.a, -0.07);
-      cone.material.uniforms.k.value = (l.intensity / 50) * 0.15;
+      cone.material.uniforms.k.value = (l.intensity / 50) * 0.085;
     });
     this.halo.position.set(lead.x, 3.2, lead.y);
     this.halo.intensity = sim.lampsOn ? 5 : 8;

@@ -6,25 +6,24 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+// The last pass keeps the picture clean: a light sharpen, a soft vignette, and
+// a coloured edge for the two things you must notice. No grain, no fringing.
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, hurt: { value: 0 }, near: { value: 0 }, lift: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, texel: { value: new THREE.Vector2(1, 1) }, sharp: { value: 0.28 }, hurt: { value: 0 }, near: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, hurt, near, lift; varying vec2 vUv;
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    uniform sampler2D tDiffuse; uniform vec2 texel; uniform float sharp, hurt, near; varying vec2 vUv;
     void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+      vec3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
+      c = clamp(c + (c * 4.0 - n - s - e - w) * sharp, lo, hi); // clamped, so edges get no halo
       vec2 d = vUv - 0.5;
       float edge = dot(d, d);
-      // A gleaner close by tears the picture sideways, a little.
-      float line = step(0.985 - near * 0.03, hash(vec2(floor(vUv.y * 90.0), floor(time * 14.0))));
-      vec2 uv = vUv + vec2(line * near * 0.012, 0.0);
-      float split = 0.0008 + near * 0.0035 + hurt * 0.003;
-      vec3 c = vec3(texture2D(tDiffuse, uv + d * split * 2.0).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d * split * 2.0).b);
-      c = pow(max(c * lift, 0.0), vec3(0.94));
-      c = mix(c, c * vec3(1.05, 0.98, 0.93), smoothstep(0.15, 0.8, c.r)); // warm lights, cool shadows
-      c *= 1.0 - smoothstep(0.16, 0.62, edge) * 0.72;
-      c += (hash(vUv * vec2(913.0, 677.0) + time) - 0.5) * (0.028 + near * 0.05);
-      c = mix(c, vec3(0.55, 0.05, 0.02), hurt * smoothstep(0.08, 0.5, edge) * 0.75);
+      c *= 1.0 - smoothstep(0.2, 0.7, edge) * 0.5;
+      c = mix(c, vec3(0.62, 0.42, 0.95), near * smoothstep(0.14, 0.5, edge) * 0.34);
+      c = mix(c, vec3(0.62, 0.06, 0.03), hurt * smoothstep(0.1, 0.5, edge) * 0.7);
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -40,7 +39,7 @@ export class Engine {
     this.camera = new THREE.PerspectiveCamera(36, 1, 1, 160);
     this.scene = new THREE.Scene();
     this.quality = 'high';
-    this.scale = 1;
+    this.strain = 0; // 0 fine .. 4 struggling
     this.focus = new THREE.Vector3();
     this.shake = 0;
     this.zoom = 1;
@@ -49,9 +48,9 @@ export class Engine {
     this.ray = new THREE.Raycaster();
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.9);
     this.hitPoint = new THREE.Vector3();
-    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 }));
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     this.renderPass = new RenderPass(this.scene, this.camera);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.55, 0.82);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.26, 0.3, 1);
     this.grade = new ShaderPass(Grade);
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.bloom);
@@ -63,19 +62,21 @@ export class Engine {
 
   setQuality(q) {
     this.quality = q;
-    this.scale = 1;
+    this.strain = 0;
     this.bloom.enabled = q !== 'low';
     this.resize();
   }
 
   resize() {
     const w = Math.max(1, this.canvas.clientWidth || innerWidth), h = Math.max(1, this.canvas.clientHeight || innerHeight);
-    const cap = this.quality === 'low' ? 0.8 : this.quality === 'medium' ? 1.1 : 1.6;
-    const ratio = Math.min(devicePixelRatio || 1, cap) * this.scale;
+    // Never draw fewer pixels than the page has, however slow the machine.
+    const dpr = devicePixelRatio || 1, cap = this.quality === 'high' ? 2 : 1.5;
+    const ratio = Math.max(Math.min(dpr, 1), Math.min(dpr, cap) * (this.strain >= 4 ? 0.7 : this.strain >= 3 ? 0.85 : 1));
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
+    this.grade.uniforms.texel.value.set(1 / (w * ratio), 1 / (h * ratio));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.w = w;
@@ -116,17 +117,20 @@ export class Engine {
     return { x: (v.x * 0.5 + 0.5) * this.w, y: (-v.y * 0.5 + 0.5) * this.h, behind: v.z > 1 };
   }
 
-  // Trade resolution for frame rate when the machine is struggling.
+  // On a struggling machine give up effects first and extra pixels last.
+  // 1: squad lamp shadows, 2: glow and moon shadows, 3 and 4: pixel density.
   watch(frameMs) {
     if (frameMs > 250) return;
     this.slow = this.slow * 0.96 + frameMs * 0.04;
     this.checked = (this.checked ?? 0) + 1;
-    if (this.checked < 90) return;
-    if (this.slow > 27 && this.scale > 0.6) { this.scale -= 0.15; this.checked = 0; this.resize(); }
+    if (this.checked < 90 || this.slow <= 27 || this.strain >= 4) return;
+    this.strain++;
+    this.checked = 0;
+    if (this.strain >= 2) this.bloom.enabled = false;
+    if (this.strain >= 3) this.resize();
   }
 
   render() {
-    this.grade.uniforms.time.value = this.time % 100;
     this.renderer.info.autoReset = false;
     this.renderer.info.reset();
     this.composer.render();

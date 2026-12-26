@@ -121,7 +121,7 @@ export function settings(s, act) {
   const range = (id, label, min, max) => `<label for="${id}">${label}<input id="${id}" type="range" min="${min}" max="${max}" step="0.05" value="${s[id]}"></label>`;
   show(`<div class="sheet veil"><header><h2>Settings</h2></header><main><div class="form">
     ${range('volume', 'Volume', 0, 1)}${range('music', 'Music', 0, 1)}${range('bright', 'Brightness', 0.7, 2)}${range('shake', 'Screen shake', 0, 1)}
-    <label for="quality">Graphics<select id="quality">${[['low', 'Low: phones and old laptops'], ['medium', 'Medium'], ['high', 'High: all lamps cast shadows']].map(([v, t]) => `<option value="${v}" ${s.quality === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label for="quality">Graphics<select id="quality">${[['low', 'Low: fewest shadows, for phones'], ['medium', 'Medium'], ['high', 'High: every lamp casts shadows']].map(([v, t]) => `<option value="${v}" ${s.quality === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label for="difficulty">Difficulty<select id="difficulty">${Object.entries(DIFFICULTY).map(([v, d]) => `<option value="${v}" ${s.difficulty === v ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label>
     <p style="color:var(--dust)">Graphics and difficulty change at the next checkpoint or mission.</p></div></main><footer><button class="go" data-do="back" data-first>Back</button></footer></div>`, act);
   root.querySelectorAll('input,select').forEach((e) => e.addEventListener('input', () => act.change(e.id, e.type === 'range' ? Number(e.value) : e.value)));

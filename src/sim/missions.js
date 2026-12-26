@@ -104,9 +104,9 @@ const deadAir = {
 
 // ------------------------------------------------------------------ 2
 const elevenThousand = {
-  id: 'eleven-thousand', swarm: 1.05, name: 'Eleven Thousand', place: 'Eastfield township', size: [92, 74], seed: 12, start: [9, 62],
+  id: 'eleven-thousand', swarm: 0.92, name: 'Eleven Thousand', place: 'Eastfield township', size: [92, 74], seed: 12, start: [9, 62],
   brief: [
-    ['wren', 'Halden Agronomics owns Fallow. Their filing says "harrow" is a tiller: a grown machine that chews rock into soil. One per farm, sterile, slow.'],
+    ['wren', 'Halden Agronomics owns Fallow. Their filing says a "harrow" is a tiller: a small grown animal that rakes rock into soil. Three to a farm, sterile, slow.'],
     ['brandt', 'Then the filing is wrong three times.'],
     ['wren', 'Eastfield is the nearest town. The houses keep voice recorders for the harvest logs. Bring me three. And Sergeant: Sorley said they follow light.'],
     ['okafor', 'So we can go dark and walk past them, or throw a flare and choose where they look. Understood.'],
@@ -255,7 +255,7 @@ const seedVault = {
     },
   ],
   after: [
-    ['brandt', 'Harrows chew. This is one cut, end to end. It went through shell like it was not there.'],
+    ['brandt', 'Harrows claw. This is one cut, end to end. It went through bone like it was not there.'],
     ['yun', 'The door was locked from the inside. The people are gone and the harrows are dead. So who locked it?'],
     ['okafor', 'Everybody check your corners.'],
   ],
