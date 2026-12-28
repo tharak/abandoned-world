@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PACE, SQUAD, Sim, TICK, WEAPONS, blankInput } from '../src/sim/sim.js';
 import { MISSIONS, afterword } from '../src/sim/missions.js';
 import { UPGRADES, blurb } from '../src/sim/upgrades.js';
-import { BREED, WORST, after, healthOf, rest, unhurt } from '../src/sim/toll.js';
+import { BREED, WORST, after, healthOf, rest, toll, unhurt } from '../src/sim/toll.js';
 import { known, listed } from '../src/sim/known.js';
 
 const field = (over = {}) => ({ id: 'field', name: 'Field', size: [60, 40], start: [15, 20], build: (m) => m.rim(), stages: [{ goal: '', tick: () => false }], ...over });
@@ -329,6 +329,18 @@ test('whoever goes down carries the wound into the next mission, and only rest h
   assert.equal(rest(save), false, 'nobody rests for nothing');
   assert.equal(save.rests, 2);
   assert.ok(healthOf(WORST + 5) > 0);
+});
+
+test('starting again from a checkpoint does not undo what happened before it', () => {
+  const sim = new Sim(field());
+  sim.hurtMarine(sim.marines[1], 9999, { kind: 'harrow' });
+  sim.marines[2].state = 'out';
+  const at = toll(sim.marines), again = new Sim(field());
+  assert.deepEqual(after(unhurt(), again.marines, at), [0, 1, 2, 0]);
+  again.hurtMarine(again.marines[2], 9999, { kind: 'harrow' });
+  again.marines[3].state = 'out';
+  assert.deepEqual(after([1, 0, 2, 0], again.marines, at), [1, 1, WORST, 2]);
+  assert.deepEqual(toll(new Sim(field()).marines, toll(again.marines, at)), [0, 1, 2, 2], 'nor does a second time');
 });
 
 test('every day of rest makes the swarm larger', () => {

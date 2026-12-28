@@ -52,13 +52,16 @@ export function missions(save, act) {
 
 /** Who is fit and who is not. */
 const roll = (save) => SQUAD.map((m, i) => { const w = save.wounds[i]; return `<div class="${w ? 'hurt' : ''}">${portrait(m.id)}<div><b>${m.name}</b><span>${w ? `${w === 1 ? 'Wounded' : w < WORST ? 'Badly wounded' : 'Barely standing'}, ${healthOf(w)} health` : 'Fit, 100 health'}</span><i><u style="width:${healthOf(w)}%"></u></i></div></div>`; }).join('');
+/** The same, with a day of rest for those who are not. */
+const health = (save) => { const need = save.wounds.some((w) => w > 0); return `<div class="roll">${roll(save)}</div><div class="rest"><p>${need ? `Wounds stay until you rest. A day in orbit heals one wound on everyone, and gives the swarm a day to breed: ${Math.round(BREED * 100)}% more harrows from here on.` : 'Nobody needs a day of rest. Whoever goes down on the ground carries the wound into the next mission.'} ${bred(save)}</p><button class="go quiet" data-do="rest" ${need ? '' : 'disabled'}>Rest a day</button></div>`; };
+const resting = (save, act) => () => { if (act.rest()) root.querySelector('#health').innerHTML = health(save); };
 const bred = (save) => (save.rests ? `${save.rests} ${save.rests === 1 ? 'day' : 'days'} of rest so far: ${Math.round(save.rests * BREED * 100)}% more harrows.` : '');
 
 export function briefing(index, save, act) {
   const m = MISSIONS[index];
   show(`<div class="sheet"><header><div><p>Mission ${index + 1} of ${MISSIONS.length}, ${m.place}</p><h2>${m.name}</h2></div></header>
-    <main class="brief"><div class="talk">${talk(m.brief)}</div><div class="scan"><canvas width="900" height="620" aria-label="Map of the area"></canvas><ol>${listed(m).map((goal) => `<li>${goal}</li>`).join('')}</ol>${save.wounds.some((w) => w) || save.rests ? `<div class="roll">${roll(save)}</div><p class="bred">${bred(save)}</p>` : ''}</div></main>
-    <footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="go" data-first>Land the squad</button></footer></div>`, act);
+    <main class="brief"><div class="talk">${talk(m.brief)}</div><div class="scan"><canvas width="900" height="620" aria-label="Map of the area"></canvas><ol>${listed(m).map((goal) => `<li>${goal}</li>`).join('')}</ol>${save.wounds.some((w) => w) || save.rests ? `<div id="health">${health(save)}</div>` : ''}</div></main>
+    <footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="go" data-first>Land the squad</button></footer></div>`, { ...act, rest: resting(save, act) });
   drawScan(root.querySelector('canvas'), m);
 }
 
@@ -92,15 +95,14 @@ export function debrief(index, sim, save, act) {
     const lvl = save.upgrades[u.id], cost = COSTS[lvl];
     return `<button data-do="buy:${u.id}" ${lvl >= 3 || save.parts < cost ? 'disabled' : ''}><b>${u.name}<span class="pips">${[0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</span></b><p>${blurb(u, known(save))}</p><span class="cost">${lvl >= 3 ? 'Complete' : `${cost} salvage`}</span></button>`;
   }).join('');
-  const health = () => { const need = save.wounds.some((w) => w > 0); return `<div class="roll">${roll(save)}</div><div class="rest"><p>${need ? `Wounds stay until you rest. A day in orbit heals one wound on everyone, and gives the swarm a day to breed: ${Math.round(BREED * 100)}% more harrows from here on.` : 'Nobody needs a day of rest. Whoever goes down on the ground carries the wound into the next mission.'} ${bred(save)}</p><button class="go quiet" data-do="rest" ${need ? '' : 'disabled'}>Rest a day</button></div>`; };
   show(`<div class="sheet"><header><div><p>${m.place}</p><h2>${m.name}: you got out</h2></div></header><main>
     <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div>${s.gleaners ? `<div><b>${s.gleaners}</b><span>gleaners killed</span></div>` : ''}${s.waves ? `<div><b>${s.waves}</b><span>waves outlasted</span></div>` : ''}${s.shots ? `<div><b>${Math.round((s.hits / s.shots) * 100)}%</b><span>your accuracy</span></div>` : ''}<div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
     <div class="talk">${talk(afterword(m, sim.choice))}</div>
-    ${last ? '' : `<div><div class="section"><h3>The squad</h3></div><div id="health">${health()}</div></div>
+    ${last ? '' : `<div><div class="section"><h3>The squad</h3></div><div id="health">${health(save)}</div></div>
     <div><div class="section"><h3>Spend salvage on the squad</h3><span id="parts">${save.parts} salvage</span></div><div class="shop">${shop()}</div></div>`}
     </main><footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="next" data-first>${last ? 'Leave Fallow' : `Next: ${MISSIONS[index + 1].name}`}</button></footer></div>`, {
     ...act,
-    rest() { if (act.rest()) root.querySelector('#health').innerHTML = health(); },
+    rest: resting(save, act),
     buy(id) { if (act.buy(id)) { root.querySelector('.shop').innerHTML = shop(); root.querySelector('#parts').textContent = `${save.parts} salvage`; } },
   });
 }

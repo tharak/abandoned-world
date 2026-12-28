@@ -8,7 +8,7 @@ import { Sound } from './audio.js';
 import { Hud } from './ui/hud.js';
 import { Input } from './ui/input.js';
 import * as screens from './ui/screens.js';
-import { after, rest } from './sim/toll.js';
+import { after, rest, toll } from './sim/toll.js';
 import { load, store, restart } from './save.js';
 
 const canvas = document.getElementById('stage'), hudRoot = document.getElementById('hud');
@@ -17,7 +17,7 @@ const save = load(), set = save.settings;
 if (save.at && !MISSIONS[save.at.mission]?.stages[save.at.stage]) save.at = MISSIONS[save.at.mission] ? { mission: save.at.mission, stage: 0, time: 0 } : null;
 const engine = new Engine(canvas), sound = new Sound(), hud = new Hud(hudRoot), input = new Input(canvas, document.getElementById('touch'));
 
-let sim = null, view = null, index = 0, mode = 'menu', lag = 0, overAt = 0, last = performance.now(), now = 0;
+let sim = null, view = null, index = 0, before = [], mode = 'menu', lag = 0, overAt = 0, last = performance.now(), now = 0;
 
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { sound.wake(); applySound(); });
 const applySound = () => { sound.volume = set.volume; sound.music = set.music; sound.level(); };
@@ -58,7 +58,8 @@ function toMenu() {
 
 const back = () => { screens.title(save, menuActions); };
 const menuActions = {
-  resume: () => begin(save.at.mission, save.at.stage),
+  // Before the first checkpoint there is still time to rest.
+  resume: () => (save.at.stage ? begin(save.at.mission, save.at.stage) : brief(save.at.mission)),
   fresh: () => screens.difficulty(set.difficulty, { back, pick(d) { set.difficulty = d; restart(save); store(save); brief(0); } }),
   missions: () => screens.missions(save, { back, play: (i) => brief(Number(i)) }),
   controls: () => screens.controls(save, { back }),
@@ -72,7 +73,8 @@ function change(id, value) {
   store(save);
 }
 
-function brief(i) { index = i; mode = 'menu'; screens.briefing(i, save, { back, go: () => begin(i, 0) }); }
+const restDay = () => { const ok = rest(save); if (ok) store(save); return ok; };
+function brief(i) { index = i; mode = 'menu'; screens.briefing(i, save, { back, go: () => begin(i, 0), rest: restDay }); }
 
 function begin(i, stage, again = false) {
   index = i;
@@ -80,11 +82,12 @@ function begin(i, stage, again = false) {
   const past = MISSIONS[i].stages.slice(0, stage).some((s) => s.choice);
   build(i, { difficulty: set.difficulty, upgrades: save.upgrades, wounds: save.wounds, rests: save.rests, stage, seed: (Date.now() % 9973) + 1, choice: past ? save.choice : null, again });
   hud.begin(sim);
-  // The clock carries on from the checkpoint, so best times stay honest.
-  const at = save.at, so = stage === 0 ? 0 : at?.mission === i && at.stage === stage ? at.time : null;
+  // The clock carries on from the checkpoint, so best times stay honest. So does whatever happened to the squad.
+  const at = stage && save.at?.mission === i && save.at.stage === stage ? save.at : null, so = stage === 0 ? 0 : at ? at.time : null;
+  before = at?.toll ?? [];
   sim.stats.time = so ?? 0;
   sim.timed = so != null && !again;
-  save.at = { mission: i, stage, time: so };
+  save.at = { mission: i, stage, time: so, toll: before };
   store(save);
   setMode('play');
   hud.shout(MISSIONS[i].name);
@@ -107,7 +110,7 @@ function finish() {
   const id = MISSIONS[index].id, lastOne = index === MISSIONS.length - 1;
   save.parts += sim.stats.parts;
   save.kills += sim.stats.kills;
-  save.wounds = after(save.wounds, sim.marines);
+  save.wounds = after(save.wounds, sim.marines, before);
   save.open = Math.max(save.open, Math.min(index + 1, MISSIONS.length - 1));
   if (sim.timed) save.best[id] = Math.min(save.best[id] ?? Infinity, Math.round(sim.stats.time));
   save.at = lastOne ? null : { mission: index + 1, stage: 0 };
@@ -116,7 +119,7 @@ function finish() {
   screens.debrief(index, sim, save, {
     back: toMenu,
     next: () => (lastOne ? screens.ending(save, sim.choice, { back: toMenu, again: () => begin(index, MISSIONS[index].stages.findIndex((s) => s.choice), true) }) : brief(index + 1)),
-    rest() { const ok = rest(save); if (ok) store(save); return ok; },
+    rest: restDay,
     buy(u) {
       const cost = COSTS[save.upgrades[u]];
       if (!(cost <= save.parts)) return false;
@@ -133,7 +136,7 @@ function drain() {
     if (e.type === 'radio') { hud.say(e.who, e.text); continue; }
     sound.on(e, sim.leader);
     if (e.type === 'choice') { save.choice = e.choice; store(save); }
-    if (e.type === 'stage' && sim.stageTime < 0.1) { save.at = { mission: index, stage: e.index, time: sim.timed ? sim.stats.time : null }; store(save); if (e.index) hud.shout(e.goal); }
+    if (e.type === 'stage' && sim.stageTime < 0.1) { save.at = { mission: index, stage: e.index, time: sim.timed ? sim.stats.time : null, toll: toll(sim.marines, before) }; store(save); if (e.index) hud.shout(e.goal); }
     if (e.type === 'warn') hud.shout('Hold fire. It is not after you');
     if (e.type === 'provoked') hud.shout('They are fighting back. Stop shooting them');
     if (e.type === 'calmed') hud.shout('They have let it go');
