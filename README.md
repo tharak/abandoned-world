@@ -46,6 +46,12 @@ Bombs and flares are remade slowly, up to two of each. Your squad uses its own w
 
 You cannot win by killing everything. Every mission ends with a way out, and once it is open you decide when to take it. Waves keep coming, each larger than the last, until you do. Every wave you outlast pays more salvage, and closing burrows thins the next one. Stay too long and nobody leaves.
 
+Once the waves start, your lamps bring them: with the lamps out only about half as many come, and you see far less.
+
+## What a mission leaves behind
+
+A marine who goes down carries a wound into the next mission, and one who is carried out carries two. Each wound takes 22 of their 100 health, up to three, and none heals by itself. Between missions you can rest: a day in orbit heals one wound on everyone, and gives the swarm a day to breed, so every later pack and wave is 12% larger. `src/sim/toll.js` has the numbers.
+
 ## How it works
 
 Three sides, one unit each.

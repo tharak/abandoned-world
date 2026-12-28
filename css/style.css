@@ -63,6 +63,20 @@ h1, h2, h3, p { margin: 0; }
 .tally { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 18px; }
 .tally b { display: block; font: 600 clamp(34px, 5vw, 58px)/1 var(--narrow); }
 .tally span { color: var(--dust); }
+.roll { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.roll > div { display: flex; gap: 12px; align-items: center; background: var(--clay); padding: 10px 14px; }
+.roll > div > div { flex: 1; min-width: 0; }
+.roll svg, .roll img, .roll canvas { width: 46px; height: 46px; flex: none; }
+.roll b { display: block; font: 600 20px/1.1 var(--narrow); }
+.roll span { color: var(--dust); font-size: 15px; }
+.roll i { display: block; height: 5px; margin-top: 7px; background: #0006; }
+.roll u { display: block; height: 100%; background: #8dffba; }
+.roll .hurt u { background: #ff7d5c; }
+.roll .hurt span { color: #ffab93; }
+.rest { display: flex; gap: 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 14px; }
+.rest p { flex: 1 1 300px; max-width: 46em; }
+.rest button:disabled { opacity: .45; cursor: default; }
+.bred { color: var(--dust); margin-top: 8px; }
 .shop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .shop button { background: var(--clay); padding: 16px 18px; display: grid; gap: 4px; align-content: start; }
 .shop button:not(:disabled):hover { background: #4a302c; }

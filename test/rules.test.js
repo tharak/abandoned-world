@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { PACE, SQUAD, Sim, TICK, WEAPONS, blankInput } from '../src/sim/sim.js';
 import { MISSIONS, afterword } from '../src/sim/missions.js';
 import { UPGRADES, blurb } from '../src/sim/upgrades.js';
+import { BREED, WORST, after, healthOf, rest, unhurt } from '../src/sim/toll.js';
 import { known, listed } from '../src/sim/known.js';
 
 const field = (over = {}) => ({ id: 'field', name: 'Field', size: [60, 40], start: [15, 20], build: (m) => m.rim(), stages: [{ goal: '', tick: () => false }], ...over });
@@ -311,4 +312,31 @@ test('waves never stop and never shrink, until the player leaves', () => {
     assert.equal(sim.over, 'won', `${m.name}: could not leave`);
     assert.ok(sim.stats.waves >= 7);
   }
+});
+
+test('whoever goes down carries the wound into the next mission, and only rest heals it', () => {
+  const sim = new Sim(field());
+  sim.hurtMarine(sim.marines[1], 9999, { kind: 'harrow' });
+  sim.marines[2].state = 'out';
+  const save = { wounds: after(unhurt(), sim.marines), rests: 0 };
+  assert.deepEqual(save.wounds, [0, 1, 2, 0]);
+  const next = new Sim(field(), save);
+  assert.deepEqual(next.marines.map((m) => m.max), save.wounds.map(healthOf));
+  assert.equal(next.marines[2].hp, next.marines[2].max);
+  assert.deepEqual(after(save.wounds, next.marines), save.wounds, 'a clean mission heals nothing');
+  assert.ok(rest(save) && rest(save));
+  assert.deepEqual(save.wounds, unhurt());
+  assert.equal(rest(save), false, 'nobody rests for nothing');
+  assert.equal(save.rests, 2);
+  assert.ok(healthOf(WORST + 5) > 0);
+});
+
+test('every day of rest makes the swarm larger', () => {
+  const count = (rests) => { const sim = new Sim(field(), { rests }); sim.pack(40, 20, 20); return sim.harrows.length; };
+  assert.equal(count(3), Math.round(count(0) * (1 + 3 * BREED)));
+});
+
+test('fewer of a wave come to a squad in the dark', () => {
+  const met = (on) => { const sim = new Sim(field()); let n = 0; const add = sim.addHarrow; sim.addHarrow = function (...a) { n++; return add.apply(this, a); }; sim.lampsOn = on; sim.siege({ first: 14, size: 12 }); run(sim, 13); sim.marines.forEach((m) => { m.hp = m.max = 1e6; }); run(sim, 6); return n; };
+  assert.ok(met(false) < met(true) * 0.65, `${met(false)} in the dark, ${met(true)} in the light`);
 });

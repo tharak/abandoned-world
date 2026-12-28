@@ -6,6 +6,7 @@ import { known, listed } from '../sim/known.js';
 import { DIFFICULTY, SQUAD } from '../sim/sim.js';
 import { GameMap } from '../sim/map.js';
 import { portrait } from './portraits.js';
+import { BREED, WORST, healthOf } from '../sim/toll.js';
 
 const root = document.getElementById('screen');
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -49,10 +50,14 @@ export function missions(save, act) {
   show(`<div class="sheet veil"><header><h2>Missions</h2></header><main><div class="list">${MISSIONS.map((m, i) => `<button data-do="play:${i}" ${i > save.open ? 'disabled' : ''}><div><b>${m.name}</b><span>${i > save.open ? 'Finish the mission before this one' : m.place}</span></div><span>${save.best[m.id] ? `Best ${clock(save.best[m.id])}` : ''}</span></button>`).join('')}</div></main><footer><button class="go quiet" data-do="back">Back</button></footer></div>`, act);
 }
 
-export function briefing(index, act) {
+/** Who is fit and who is not. */
+const roll = (save) => SQUAD.map((m, i) => { const w = save.wounds[i]; return `<div class="${w ? 'hurt' : ''}">${portrait(m.id)}<div><b>${m.name}</b><span>${w ? `${w === 1 ? 'Wounded' : w < WORST ? 'Badly wounded' : 'Barely standing'}, ${healthOf(w)} health` : 'Fit, 100 health'}</span><i><u style="width:${healthOf(w)}%"></u></i></div></div>`; }).join('');
+const bred = (save) => (save.rests ? `${save.rests} ${save.rests === 1 ? 'day' : 'days'} of rest so far: ${Math.round(save.rests * BREED * 100)}% more harrows.` : '');
+
+export function briefing(index, save, act) {
   const m = MISSIONS[index];
   show(`<div class="sheet"><header><div><p>Mission ${index + 1} of ${MISSIONS.length}, ${m.place}</p><h2>${m.name}</h2></div></header>
-    <main class="brief"><div class="talk">${talk(m.brief)}</div><div class="scan"><canvas width="900" height="620" aria-label="Map of the area"></canvas><ol>${listed(m).map((goal) => `<li>${goal}</li>`).join('')}</ol></div></main>
+    <main class="brief"><div class="talk">${talk(m.brief)}</div><div class="scan"><canvas width="900" height="620" aria-label="Map of the area"></canvas><ol>${listed(m).map((goal) => `<li>${goal}</li>`).join('')}</ol>${save.wounds.some((w) => w) || save.rests ? `<div class="roll">${roll(save)}</div><p class="bred">${bred(save)}</p>` : ''}</div></main>
     <footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="go" data-first>Land the squad</button></footer></div>`, act);
   drawScan(root.querySelector('canvas'), m);
 }
@@ -87,12 +92,15 @@ export function debrief(index, sim, save, act) {
     const lvl = save.upgrades[u.id], cost = COSTS[lvl];
     return `<button data-do="buy:${u.id}" ${lvl >= 3 || save.parts < cost ? 'disabled' : ''}><b>${u.name}<span class="pips">${[0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</span></b><p>${blurb(u, known(save))}</p><span class="cost">${lvl >= 3 ? 'Complete' : `${cost} salvage`}</span></button>`;
   }).join('');
+  const health = () => { const need = save.wounds.some((w) => w > 0); return `<div class="roll">${roll(save)}</div><div class="rest"><p>${need ? `Wounds stay until you rest. A day in orbit heals one wound on everyone, and gives the swarm a day to breed: ${Math.round(BREED * 100)}% more harrows from here on.` : 'Nobody needs a day of rest. Whoever goes down on the ground carries the wound into the next mission.'} ${bred(save)}</p><button class="go quiet" data-do="rest" ${need ? '' : 'disabled'}>Rest a day</button></div>`; };
   show(`<div class="sheet"><header><div><p>${m.place}</p><h2>${m.name}: you got out</h2></div></header><main>
     <div class="tally"><div><b>${s.kills}</b><span>harrows killed</span></div>${s.gleaners ? `<div><b>${s.gleaners}</b><span>gleaners killed</span></div>` : ''}${s.waves ? `<div><b>${s.waves}</b><span>waves outlasted</span></div>` : ''}${s.shots ? `<div><b>${Math.round((s.hits / s.shots) * 100)}%</b><span>your accuracy</span></div>` : ''}<div><b>${s.downs}</b><span>marines downed</span></div><div><b>${clock(s.time)}</b><span>on the ground</span></div></div>
     <div class="talk">${talk(afterword(m, sim.choice))}</div>
-    ${last ? '' : `<div><div class="section"><h3>Spend salvage on the squad</h3><span id="parts">${save.parts} salvage</span></div><div class="shop">${shop()}</div></div>`}
+    ${last ? '' : `<div><div class="section"><h3>The squad</h3></div><div id="health">${health()}</div></div>
+    <div><div class="section"><h3>Spend salvage on the squad</h3><span id="parts">${save.parts} salvage</span></div><div class="shop">${shop()}</div></div>`}
     </main><footer><button class="go quiet" data-do="back">Main menu</button><button class="go" data-do="next" data-first>${last ? 'Leave Fallow' : `Next: ${MISSIONS[index + 1].name}`}</button></footer></div>`, {
     ...act,
+    rest() { if (act.rest()) root.querySelector('#health').innerHTML = health(); },
     buy(id) { if (act.buy(id)) { root.querySelector('.shop').innerHTML = shop(); root.querySelector('#parts').textContent = `${save.parts} salvage`; } },
   });
 }
@@ -136,6 +144,8 @@ const tips = (k) => [
     : ['Light works both ways', 'With lamps on you see further, and you can be seen from across a field. With lamps off you can get much closer to whatever is out there. A thrown flare draws attention away from you.'],
   k.gleaners && ['Leave the gleaners alone', 'They hunt harrows, not you, and hide until a lamp or a flare finds them. A stray round earns a warning. Keep shooting and every gleaner nearby turns on you until you stop.'],
   k.stalker && !k.gleaners && ['Something else is here', 'It is almost invisible until a lamp or a flare finds it. When the radio hisses, it is close. It has not touched anyone yet, so think before you shoot at it.'],
+  ['The dark thins them out', 'Once the waves start, your lamps bring them. With the lamps out only about half as many find you, and you can see far less.'],
+  ['Wounds stay', 'Whoever goes down starts the next mission with less health. You can rest between missions, but the swarm grows while you do.'],
   ['You decide when to leave', 'Once the way out is open, nothing makes you take it. Staying pays more salvage, and gets harder by the minute. Walk to the exit and hold Use when you have had enough.'],
   ['Nobody is lost at once', 'A downed marine has 32 seconds. Hold Use beside them, or let the squad do it. If you go down you take over whoever is still standing.'],
 ].filter(Boolean).map(([head, text]) => `<div><h3>${head}</h3><p>${text}</p></div>`).join('');

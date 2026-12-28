@@ -8,6 +8,7 @@ import { Sound } from './audio.js';
 import { Hud } from './ui/hud.js';
 import { Input } from './ui/input.js';
 import * as screens from './ui/screens.js';
+import { after, rest } from './sim/toll.js';
 import { load, store, restart } from './save.js';
 
 const canvas = document.getElementById('stage'), hudRoot = document.getElementById('hud');
@@ -71,13 +72,13 @@ function change(id, value) {
   store(save);
 }
 
-function brief(i) { index = i; mode = 'menu'; screens.briefing(i, { back, go: () => begin(i, 0) }); }
+function brief(i) { index = i; mode = 'menu'; screens.briefing(i, save, { back, go: () => begin(i, 0) }); }
 
 function begin(i, stage, again = false) {
   index = i;
   // The ending only matters to a checkpoint that comes after the choice.
   const past = MISSIONS[i].stages.slice(0, stage).some((s) => s.choice);
-  build(i, { difficulty: set.difficulty, upgrades: save.upgrades, stage, seed: (Date.now() % 9973) + 1, choice: past ? save.choice : null, again });
+  build(i, { difficulty: set.difficulty, upgrades: save.upgrades, wounds: save.wounds, rests: save.rests, stage, seed: (Date.now() % 9973) + 1, choice: past ? save.choice : null, again });
   hud.begin(sim);
   // The clock carries on from the checkpoint, so best times stay honest.
   const at = save.at, so = stage === 0 ? 0 : at?.mission === i && at.stage === stage ? at.time : null;
@@ -106,6 +107,7 @@ function finish() {
   const id = MISSIONS[index].id, lastOne = index === MISSIONS.length - 1;
   save.parts += sim.stats.parts;
   save.kills += sim.stats.kills;
+  save.wounds = after(save.wounds, sim.marines);
   save.open = Math.max(save.open, Math.min(index + 1, MISSIONS.length - 1));
   if (sim.timed) save.best[id] = Math.min(save.best[id] ?? Infinity, Math.round(sim.stats.time));
   save.at = lastOne ? null : { mission: index + 1, stage: 0 };
@@ -114,6 +116,7 @@ function finish() {
   screens.debrief(index, sim, save, {
     back: toMenu,
     next: () => (lastOne ? screens.ending(save, sim.choice, { back: toMenu, again: () => begin(index, MISSIONS[index].stages.findIndex((s) => s.choice), true) }) : brief(index + 1)),
+    rest() { const ok = rest(save); if (ok) store(save); return ok; },
     buy(u) {
       const cost = COSTS[save.upgrades[u]];
       if (!(cost <= save.parts)) return false;

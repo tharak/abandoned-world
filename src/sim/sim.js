@@ -4,6 +4,7 @@
 import { GameMap, Flow, HIGH, castRay, sees, walksTo, moveCircle } from './map.js';
 import { makeRng } from './rng.js';
 import { noUpgrades } from './upgrades.js';
+import { BREED, healthOf } from './toll.js';
 
 export const TICK = 1 / 60;
 export const MAX_HARROWS = 140;
@@ -19,6 +20,7 @@ const HOP = { flight: 0.34, rest: [0.11, 0.21] }; // seconds in the air, seconds
 const BODY = 0.26; // harrow radius
 const PATIENCE = 60; // damage a gleaner forgives before it fights back
 const GRUDGE = 10; // seconds it stays angry after the last attack
+const LURE = [0.55, 1.2]; // how much of a wave comes to a dark squad, and to a lit one
 const PACK = 2.3; // small animals, so more of them
 
 export const DIFFICULTY = {
@@ -66,13 +68,14 @@ export const blankInput = () => ({
 });
 
 export class Sim {
-  constructor(mission, { difficulty = 'regular', upgrades = noUpgrades(), stage = 0, seed = 11, choice = null, again = false } = {}) {
+  constructor(mission, { difficulty = 'regular', upgrades = noUpgrades(), stage = 0, seed = 11, choice = null, again = false, wounds = [], rests = 0 } = {}) {
     this.mission = mission;
     this.choice = choice; // how the campaign ends: 'people' | 'harvest'
     this.chosenAt = -5; // resuming after the choice: the lift is already up
     this.again = again; // back to choose the other way
     this.level = { ...DIFFICULTY[difficulty] };
-    this.level.count *= PACK * (mission.swarm ?? 1);
+    this.level.count *= PACK * (mission.swarm ?? 1) * (1 + BREED * rests);
+    this.wounds = wounds; // what each marine carries from earlier missions
     this.up = { ...noUpgrades(), ...upgrades };
     this.rng = makeRng(seed + stage * 101);
     this.map = new GameMap(mission.size[0], mission.size[1], mission.seed ?? 7);
@@ -98,6 +101,7 @@ export class Sim {
     this.holding = false;
     this.meter = null; // {label, value 0..1}
     this.press = null; // the endless waves, once they start
+    this.glow = 1; // how much of the time since the last wave the lamps were on
     this.prompt = null;
     this.loud = -9; // last time the player fired
     this.stats = { kills: 0, gleaners: 0, shots: 0, hits: 0, downs: 0, parts: 0, time: 0, waves: 0 };
@@ -145,13 +149,13 @@ export class Sim {
 
   // ---------------------------------------------------------------- spawning
   spawnSquad(x, y) {
-    const hp = 100;
     SQUAD.forEach((who, i) => {
+      const hp = healthOf(this.wounds[i]);
       const off = i === 0 ? [0, 0] : SLOTS[i - 1];
       const m = {
         kind: 'marine', id: this.nextId++, who, index: i, x: x + off[0], y: y + off[1], a: 0, vx: 0, vy: 0, step: 0,
         hp, max: hp, state: 'up', bleed: 0, revive: 0, ammo: this.magazine(who), reload: 0, spin: 0, trigger: false, braced: false, side: 1, swing: 0, cool: 0, heat: 0,
-        stamina: 1, sprinting: false, hurt: 0, quiet: 9, shove: 0, look: 0, burst: 0, stuck: 0, kills: 0, medic: null,
+        stamina: 1, sprinting: false, hurt: 0, quiet: 9, shove: 0, look: 0, burst: 0, stuck: 0, kills: 0, medic: null, fell: false,
       };
       moveCircle(this.map, m, 0, 0, 0.42);
       this.marines.push(m);
@@ -209,13 +213,16 @@ export class Sim {
 
   stepSiege(dt) {
     const p = this.press;
-    if (!p || (p.clock -= dt) > 0) return;
+    if (!p) return;
+    this.glow += ((this.lampsOn ? 1 : 0) - this.glow) * Math.min(1, dt / 6);
+    if ((p.clock -= dt) > 0) return;
     p.clock = Math.max(9, 18 - p.wave);
     this.stats.waves = p.wave; // outlasted, and paid for
     this.stats.parts += 3 * p.wave;
     p.wave++;
     const open = this.burrows.length ? 0.4 + (0.6 * this.burrows.filter((b) => b.alive).length) / this.burrows.length : 1;
-    this.wave(p.from ?? this.breaches(3), (p.size + p.wave * 2.4 + p.wave ** 2 * 0.15) * open, 4);
+    this.wave(p.from ?? this.breaches(3), (p.size + p.wave * 2.4 + p.wave ** 2 * 0.15) * open * (LURE[0] + (LURE[1] - LURE[0]) * this.glow), 4);
+    if (p.wave === 2 && this.glow > 0.6) this.say('sorley', 'It is your lamps. Put them out and fewer will find you.');
     this.emit('wave', { n: p.wave });
   }
 
@@ -426,7 +433,7 @@ export class Sim {
       m.reload -= dt;
       if (m.reload <= 0) { m.ammo = this.magazine(m.who); this.emit('reloaded', { index: m.index }); }
     }
-    const cap = 45 + this.up.medic * 15;
+    const cap = Math.min(m.max, 45 + this.up.medic * 15);
     if (m.quiet > 5 && m.hp < cap) m.hp = Math.min(cap, m.hp + dt * (4 + this.up.medic * 2));
     m.swing = Math.max(0, m.swing - dt / 0.26);
     m.trigger = false;
@@ -732,6 +739,7 @@ export class Sim {
     if (m.hp > 0) return;
     m.hp = 0;
     m.state = 'down';
+    m.fell = true;
     m.bleed = 32;
     m.revive = 0;
     m.medic = null;
@@ -748,7 +756,7 @@ export class Sim {
     d.revive += amount * (1 + this.up.medic * 0.35);
     if (d.revive < 2.6) return;
     d.state = 'up';
-    d.hp = 45 + this.up.medic * 12;
+    d.hp = Math.min(d.max, 45 + this.up.medic * 12);
     d.quiet = 0;
     d.medic = null;
     d.ammo = this.magazine(d.who);
